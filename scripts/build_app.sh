@@ -16,6 +16,10 @@ rsync -rt --no-links --exclude='__pycache__' --exclude='.DS_Store' --exclude='*.
 cp "$ROOT/packaging/svc-macos" "$ROOT/packaging/SkyMS-Python" "$ROOT/packaging/启动 Sky MS.command" "$APP/Contents/Resources/"
 chmod +x "$APP/Contents/Resources/svc-macos" "$APP/Contents/Resources/SkyMS-Python" "$APP/Contents/Resources/启动 Sky MS.command"
 cp "$ROOT"/packaging/assets/* "$APP/Contents/Resources/"
+cp "$ROOT/scripts/install_runtime.sh" "$APP/Contents/Resources/install-runtime.sh"
+chmod +x "$APP/Contents/Resources/install-runtime.sh"
+rm -rf "$APP/Contents/Resources/requirements"
+cp -R "$ROOT/requirements" "$APP/Contents/Resources/requirements"
 
 # 工作区目录与引擎软链接（首次构建运行时自动准备）
 mkdir -p "$W"/{archive,input/separation,input/conversion,output/separation,output/conversion,resources/models,resources/runtime}

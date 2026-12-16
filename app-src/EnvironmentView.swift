@@ -19,6 +19,8 @@ struct EnvironmentSnapshot {
 struct EnvironmentView: View {
     @State private var snapshot = EnvironmentSnapshot()
     @State private var loading = true
+    @State private var installing = false
+    @State private var installMessage = ""
 
     private let githubReleases = "https://github.com/skyone-code/nvidia-macos-driver-LAPQC71/releases"
     private let giteeReleases = "https://gitee.com/skyone021396/nvidia-macos-driver-LAPQC71/releases"
@@ -62,11 +64,20 @@ struct EnvironmentView: View {
                         EnvComponentRow(
                             title: "Sky MS 运行依赖",
                             subtitle: "工作区：\(WORKSPACE)/resources/runtime",
-                            status: snapshot.runtimeReady ? "已就绪" : "不完整",
+                            status: installing ? "安装中" : (snapshot.runtimeReady ? "已就绪" : "不完整"),
                             ok: snapshot.runtimeReady,
-                            detail: snapshot.runtimeDetail,
-                            folder: snapshot.runtimeReady ? WORKSPACE + "/resources/runtime" : nil
+                            detail: installing ? (installMessage.isEmpty ? "正在创建虚拟环境并安装 Python 依赖…" : installMessage) : snapshot.runtimeDetail,
+                            folder: snapshot.runtimeReady ? WORKSPACE + "/resources/runtime" : nil,
+                            extraButtonTitle: "安装 / 修复依赖",
+                            extraButtonDisabled: installing,
+                            extraAction: { installRuntime() }
                         )
+                        if installing {
+                            ProgressView().controlSize(.small)
+                        } else if !installMessage.isEmpty {
+                            Text(installMessage).font(.caption).foregroundColor(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
 
                     SectionBox("组件发布页") {
@@ -98,6 +109,40 @@ struct EnvironmentView: View {
             }
         }
         .onAppear { reload() }
+    }
+
+    private func installRuntime() {
+        if installing { return }
+        installing = true
+        installMessage = "正在创建虚拟环境并安装 Python 依赖，请保持网络连接…"
+        DispatchQueue.global().async {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/bin/sh")
+            p.arguments = [ROOT + "/install-runtime.sh"]
+            var env = ProcessInfo.processInfo.environment
+            env["SKYMS_WORKSPACE"] = WORKSPACE
+            p.environment = env
+            let pipe = Pipe()
+            p.standardOutput = pipe
+            p.standardError = pipe
+            var ok = false
+            var output = ""
+            do {
+                try p.run()
+                let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                p.waitUntilExit()
+                output = String(data: data, encoding: .utf8) ?? ""
+                ok = p.terminationStatus == 0
+            } catch {
+                output = "启动安装脚本失败：\(error.localizedDescription)"
+            }
+            let tailLines = output.split(separator: "\n").suffix(6).joined(separator: "\n")
+            DispatchQueue.main.async {
+                installing = false
+                installMessage = ok ? "运行依赖安装完成，可重新进入页面确认状态" : "安装未完成：\n" + (tailLines.isEmpty ? "请检查网络或环境后重试" : tailLines)
+                reload()
+            }
+        }
     }
 
     private func reload() {
@@ -160,8 +205,10 @@ struct EnvironmentView: View {
 
         let msstSite = WORKSPACE + "/resources/runtime/msst-venv/lib/python3.13/site-packages"
         let svcSite = WORKSPACE + "/resources/runtime/svc-venv/lib/python3.13/site-packages"
-        let msstOK = fm.fileExists(atPath: msstSite)
-        let svcOK = fm.fileExists(atPath: svcSite)
+        let msstOK = fm.fileExists(atPath: msstSite + "/transformers/__init__.py")
+            && fm.fileExists(atPath: msstSite + "/librosa/__init__.py")
+        let svcOK = fm.fileExists(atPath: svcSite + "/pymss/__init__.py")
+            && fm.fileExists(atPath: svcSite + "/av/__init__.py")
         s.runtimeReady = msstOK && svcOK
         var parts: [String] = []
         parts.append(msstOK ? "msst-venv 已就绪" : "msst-venv 缺失")
@@ -180,6 +227,9 @@ struct EnvComponentRow: View {
     var folder: String? = nil
     var actionTitle: String? = nil
     var actionURL: String? = nil
+    var extraButtonTitle: String? = nil
+    var extraButtonDisabled: Bool = false
+    var extraAction: (() -> Void)? = nil
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
@@ -206,6 +256,10 @@ struct EnvComponentRow: View {
             Spacer(minLength: 12)
             if let t = actionTitle, let u = actionURL, let url = URL(string: u) {
                 Button(t) { NSWorkspace.shared.open(url) }
+            }
+            if let t = extraButtonTitle, let act = extraAction {
+                Button(t) { act() }
+                    .disabled(extraButtonDisabled)
             }
             if let folder = folder {
                 OpenPathButton(path: folder, title: "在访达打开")
