@@ -1,0 +1,1634 @@
+#!/usr/bin/env python3
+"""Model catalog / import / export / delete helper for Sky MS.
+
+All paths are resolved from this script's location so the app package can be
+moved as a whole without editing hard-coded desktop paths.
+"""
+import glob
+import hashlib
+import json
+import os
+import shutil
+import sys
+import tempfile
+import zipfile
+import time
+import urllib.request
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MSST = os.path.join(ROOT, "engines", "msst")
+SVC = os.path.join(ROOT, "engines", "svc")
+MSST_PRETRAIN = os.path.join(MSST, "pretrain")
+MSST_CONFIGS = os.path.join(MSST, "configs")
+MSST_ZH = os.path.join(MSST, "model_config_zh.json")
+MSST_EN = os.path.join(MSST, "model_config_en.json")
+SVC_MODELS = os.path.join(SVC, "models")
+SVC_DIFF = os.path.join(SVC_MODELS, "diffusion")
+SVC_PRETRAIN = os.path.join(SVC, "pretrain")
+SVC_TRAIN_PRETRAIN = os.path.join(SVC, "pre_trained_model")
+WORKSPACE = os.path.expanduser("~/SkyMS")
+MODELS_ROOT = os.path.join(WORKSPACE, "resources", "models")
+PYMSS_MODELS = os.path.join(MODELS_ROOT, "PyMSS")
+MSST_REPO_CACHE = os.path.join(MODELS_ROOT, "msst_webui_models.json")
+MSST_REPO_URLS = [
+    "https://raw.githubusercontent.com/SUC-DriverOld/MSST-WebUI/main/data_backup/models_info.json",
+    "https://cdn.jsdelivr.net/gh/SUC-DriverOld/MSST-WebUI@main/data_backup/models_info.json",
+]
+MSST_CONFIG_URL_BASE = "https://raw.githubusercontent.com/SUC-DriverOld/MSST-WebUI/main/configs_backup/"
+HF_MIRROR = "https://hf-mirror.com/"
+PYMSS_CATALOG_CANDIDATES = [
+    os.path.join(SVC, ".venv", "lib", "python3.13", "site-packages", "pymss", "resources", "model_catalog.json"),
+    os.path.join(WORKSPACE, "resources", "runtime", "svc-venv", "lib", "python3.13", "site-packages", "pymss", "resources", "model_catalog.json"),
+]
+
+CATS = [
+    ("vocal", "vocal_models", "人声分离"),
+    ("kara", "kara_models", "和声分离"),
+    ("reverb", "reverb_models", "混响分离"),
+    ("other", "other_models", "其他模型"),
+]
+CAT_IDS = {c[0] for c in CATS}
+CAT_KEYS = {c[0]: c[1] for c in CATS}
+
+
+def read_json(path, fallback=None):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {} if fallback is None else fallback
+
+
+def write_json(path, obj):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, indent=2, sort_keys=True)
+        f.write("\n")
+    os.replace(tmp, path)
+
+
+def fsize(path):
+    try:
+        return os.path.getsize(path)
+    except OSError:
+        return 0
+
+
+def unique_path(directory, name):
+    base, ext = os.path.splitext(name)
+    cand = os.path.join(directory, name)
+    i = 2
+    while os.path.exists(cand):
+        cand = os.path.join(directory, f"{base}_{i}{ext}")
+        i += 1
+    return cand
+
+
+def trash_file(path):
+    """Move a file to ~/.Trash so deletion is recoverable."""
+    if not path or not os.path.isfile(path):
+        return
+    trash = os.path.expanduser("~/.Trash")
+    os.makedirs(trash, exist_ok=True)
+    target = unique_path(trash, os.path.basename(path))
+    try:
+        shutil.move(path, target)
+    except Exception:
+        os.remove(path)
+
+
+def ensure_parent(path):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+
+
+def all_referenced_configs(zh, en):
+    refs = set()
+    for obj in (zh, en):
+        for _, key, _ in CATS:
+            for m in (obj.get(key) or {}):
+                if m == "None":
+                    continue
+                for p in (obj.get("config_paths", {}).get(m) or []):
+                    refs.add(os.path.normpath(os.path.join(MSST, p)))
+    return refs
+
+
+def _norm_stem(name):
+    stem = os.path.splitext(os.path.basename(str(name or "")))[0].strip().lower()
+    if stem.startswith("model_"):
+        stem = stem[6:]
+    return stem
+
+
+def _msst_weight_index():
+    idx = {}
+    if os.path.isdir(MSST_PRETRAIN):
+        for fn in os.listdir(MSST_PRETRAIN):
+            if fn.lower().endswith((".ckpt", ".chpt", ".pth", ".th", ".pt")):
+                idx.setdefault(_norm_stem(fn), fn)
+    return idx
+
+
+def _shared_msst_file(entry, idx=None):
+    idx = idx if idx is not None else _msst_weight_index()
+    names = [entry.get("name", "")] + list(entry.get("aliases") or [])
+    rel = entry.get("relpath", "")
+    if rel:
+        names.append(os.path.basename(rel))
+    for n in names:
+        hit = idx.get(_norm_stem(n))
+        if hit:
+            return hit
+    return ""
+
+
+def pymss_catalog_path():
+    for p in PYMSS_CATALOG_CANDIDATES:
+        if os.path.isfile(p):
+            return p
+    pats = [
+        os.path.join(SVC, ".venv", "lib", "python*", "site-packages", "pymss", "resources", "model_catalog.json"),
+        os.path.join(WORKSPACE, "resources", "runtime", "*", "lib", "python*", "site-packages", "pymss", "resources", "model_catalog.json"),
+    ]
+    for pat in pats:
+        for p in glob.glob(pat):
+            if os.path.isfile(p):
+                return p
+    return ""
+
+
+def load_pymss_catalog():
+    p = pymss_catalog_path()
+    if not p:
+        return []
+    d = read_json(p, {})
+    models = d.get("models") if isinstance(d, dict) else d
+    return models if isinstance(models, list) else []
+
+
+def pymss_list():
+    models = load_pymss_catalog()
+    idx = _msst_weight_index()
+    rows = []
+    for m in models:
+        name = str(m.get("name") or "").strip()
+        if not name:
+            continue
+        relpath = str(m.get("relpath") or "")
+        local_path = os.path.join(PYMSS_MODELS, relpath) if relpath else os.path.join(PYMSS_MODELS, name)
+        shared_name = _shared_msst_file(m, idx)
+        local_exists = os.path.exists(local_path)
+        shared_exists = bool(shared_name)
+        installed = local_exists or shared_exists
+        path = local_path if local_exists else (os.path.join(MSST_PRETRAIN, shared_name) if shared_exists else local_path)
+        cat_parts = [str(m.get("primary_category_cn") or "").strip(), str(m.get("secondary_category_cn") or "").strip()]
+        cat_cn = " / ".join([x for x in cat_parts if x])
+        if not cat_cn:
+            cat_cn = str(m.get("primary_category") or "其他")
+        rows.append({
+            "id": "pymss:" + name,
+            "engine": "pymss",
+            "name": name,
+            "category": str(m.get("primary_category") or ""),
+            "category_label": cat_cn,
+            "type": str(m.get("model_type") or ""),
+            "desc": "",
+            "size": int(m.get("size_bytes") or 0),
+            "installed": installed,
+            "shared": (shared_exists and not local_exists) or bool(shared_exists and shared_name),
+            "shared_name": shared_name,
+            "supported": bool(m.get("supported", False)),
+            "relpath": relpath,
+            "config_relpath": str(m.get("config_relpath") or ""),
+            "path": path,
+            "local_path": local_path,
+        })
+    rows.sort(key=lambda x: (x["category_label"], x["name"].lower()))
+    return rows
+
+
+def _ssl_context():
+    import ssl
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        try:
+            return ssl.create_default_context(cafile="/etc/ssl/cert.pem")
+        except Exception:
+            return ssl._create_unverified_context()
+
+
+def _http_get_json(urls, timeout=15):
+    last = None
+    for url in urls:
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "SkyMS/1.0"})
+            with urllib.request.urlopen(req, timeout=timeout, context=_ssl_context()) as r:
+                return json.loads(r.read().decode("utf-8"))
+        except Exception as e:
+            last = e
+    raise RuntimeError(f"读取仓库清单失败：{last}")
+
+
+def _msst_repo_rows():
+    raw = _http_get_json(MSST_REPO_URLS, timeout=6)
+    zh = read_json(MSST_ZH)
+    registered = set()
+    for _, key, _ in CATS:
+        registered.update((zh.get(key) or {}).keys())
+    cat_labels = {
+        "vocal_models": "人声分离",
+        "single_stem_models": "单轨模型",
+        "multi_stem_models": "多轨分离",
+    }
+    rows = []
+    for key, v in (raw or {}).items():
+        if not isinstance(v, dict):
+            continue
+        cls = str(v.get("model_class") or "")
+        if cls == "VR_Models":
+            continue
+        name = str(v.get("model_name") or key or "").strip()
+        if not name:
+            continue
+        w = os.path.join(MSST_PRETRAIN, name)
+        stems = [str(v.get("primary_stem") or ""), str(v.get("secondary_stem") or "")]
+        mtype = str(v.get("model_type") or "")
+        if not mtype:
+            low = name.lower()
+            if "mel_band_roformer" in low or "melbandroformer" in low:
+                mtype = "mel_band_roformer"
+            elif "bs_roformer" in low:
+                mtype = "bs_roformer"
+            elif "mdx23c" in low:
+                mtype = "mdx23c"
+            elif "htdemucs" in low:
+                mtype = "htdemucs"
+            elif "bandit" in low:
+                mtype = "bandit_v2"
+            elif "apollo" in low:
+                mtype = "apollo"
+            elif "scnet" in low:
+                mtype = "scnet"
+        link = str(v.get("link") or "")
+        mirror = link.replace("https://huggingface.co/", HF_MIRROR) if link.startswith("https://huggingface.co/") else link
+        rows.append({
+            "id": "repo:" + name,
+            "engine": "msst_repo",
+            "name": name,
+            "model_class": cls,
+            "category_label": cat_labels.get(cls, cls),
+            "type": mtype,
+            "stems": " / ".join([s for s in stems if s]),
+            "size": int(v.get("model_size") or 0),
+            "sha256": str(v.get("sha256") or ""),
+            "link": link,
+            "mirror": mirror,
+            "installed": os.path.isfile(w) and fsize(w) > 0,
+            "registered": name in registered,
+        })
+    rows.sort(key=lambda x: (x["model_class"], x["name"].lower()))
+    return rows
+
+
+MS_REPO_BASE = "https://www.modelscope.cn/models/pymss-project/pymss-models/resolve/master/"
+
+
+def _modelscope_repo_rows():
+    zh = read_json(MSST_ZH)
+    registered = set()
+    for _, key, _ in CATS:
+        registered.update((zh.get(key) or {}).keys())
+    idx = _msst_weight_index()
+    rows = []
+    for m in load_pymss_catalog():
+        if not bool(m.get("supported", False)):
+            continue
+        name = str(m.get("name") or "").strip()
+        if not name:
+            continue
+        rel = str(m.get("relpath") or "")
+        cfg_rel = str(m.get("config_relpath") or "")
+        if not rel:
+            continue
+        shared = _shared_msst_file(m, idx)
+        cat_parts = [str(m.get("primary_category_cn") or "").strip(), str(m.get("secondary_category_cn") or "").strip()]
+        cat_cn = " / ".join([x for x in cat_parts if x]) or str(m.get("primary_category") or "")
+        rows.append({
+            "id": "ms:" + name,
+            "engine": "msst_repo",
+            "name": name,
+            "model_class": "modelscope",
+            "category_label": cat_cn,
+            "type": str(m.get("model_type") or ""),
+            "stems": "",
+            "size": int(m.get("size_bytes") or 0),
+            "sha256": str(m.get("sha256") or ""),
+            "link": MS_REPO_BASE + rel,
+            "mirror": "",
+            "config_url": (MS_REPO_BASE + cfg_rel) if cfg_rel else "",
+            "source": "modelscope",
+            "shared_name": shared,
+            "installed": bool(shared) or os.path.isfile(os.path.join(MSST_PRETRAIN, name)),
+            "registered": name in registered,
+        })
+    rows.sort(key=lambda x: (x["category_label"], x["name"].lower()))
+    return rows
+
+
+def msst_remote_list(a):
+    cache = read_json(MSST_REPO_CACHE, {})
+    warning = ""
+    rows = None
+    if isinstance(cache, dict) and isinstance(cache.get("models"), list) and cache.get("source") == "modelscope" and (time.time() - float(cache.get("fetched_at") or 0) < 21600):
+        rows = cache["models"]
+    if rows is None:
+        source = "github"
+        try:
+            rows = _msst_repo_rows()
+        except Exception as e:
+            try:
+                rows = _modelscope_repo_rows()
+                source = "modelscope"
+                warning = "GitHub 仓库不可达，已改用 ModelScope 模型库"
+            except Exception as e2:
+                warning = str(e)
+                rows = []
+        if rows:
+            os.makedirs(MODELS_ROOT, exist_ok=True)
+            write_json(MSST_REPO_CACHE, {"fetched_at": time.time(), "source": source, "models": rows})
+    # refresh installed flags against disk
+    for r in rows:
+        if r.get("source") == "modelscope":
+            r["installed"] = bool(r.get("shared_name")) or os.path.isfile(os.path.join(MSST_PRETRAIN, r.get("name", "")))
+        else:
+            r["installed"] = os.path.isfile(os.path.join(MSST_PRETRAIN, r.get("name", "")))
+    return {"models": rows, "warning": warning}
+
+
+def emit_progress(pct, label):
+    try:
+        print(f"@@PROGRESS@@{max(0.0, min(100.0, float(pct))):.1f}|{label}", flush=True)
+    except Exception:
+        pass
+
+
+def _download_file(urls, dest, sha256="", timeout=60, expected_size=0, on_progress=None):
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    last = None
+    for url in urls:
+        if not url:
+            continue
+        tmp = dest + ".part"
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "SkyMS/1.0"})
+            with urllib.request.urlopen(req, timeout=timeout, context=_ssl_context()) as r:
+                total = 0
+                try:
+                    total = int(r.headers.get("Content-Length") or 0)
+                except Exception:
+                    total = 0
+                if total <= 0:
+                    total = int(expected_size or 0)
+                done = 0
+                last_emit = 0.0
+                with open(tmp, "wb") as f:
+                    while True:
+                        chunk = r.read(1024 * 512)
+                        if not chunk:
+                            break
+                        f.write(chunk)
+                        done += len(chunk)
+                        if on_progress and total > 0:
+                            now = time.time()
+                            frac = min(1.0, done / float(total))
+                            if now - last_emit >= 0.3 or done >= total:
+                                last_emit = now
+                                on_progress(frac)
+            if on_progress:
+                on_progress(1.0)
+            if sha256:
+                h = hashlib.sha256()
+                with open(tmp, "rb") as f:
+                    for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                        h.update(chunk)
+                if h.hexdigest().lower() != str(sha256).lower():
+                    raise RuntimeError("SHA256 校验失败")
+            os.replace(tmp, dest)
+            return url
+        except Exception as e:
+            last = e
+            try:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+            except OSError:
+                pass
+    raise RuntimeError(f"下载失败：{last}")
+
+
+def msst_download(a):
+    name = str(a.get("name") or "").strip()
+    if not name:
+        raise RuntimeError("未指定模型")
+    rows = msst_remote_list({}).get("models") or []
+    entry = next((r for r in rows if r.get("name") == name), None)
+    if not entry:
+        raise RuntimeError(f"仓库中找不到模型：{name}")
+    os.makedirs(MSST_PRETRAIN, exist_ok=True)
+    os.makedirs(MSST_CONFIGS, exist_ok=True)
+    dst = os.path.join(MSST_PRETRAIN, name)
+    downloaded_weight = False
+    shared_name = entry.get("shared_name") or ""
+    if not os.path.isfile(dst) and not os.path.exists(dst):
+        if shared_name and os.path.isfile(os.path.join(MSST_PRETRAIN, shared_name)):
+            os.symlink(os.path.join(MSST_PRETRAIN, shared_name), dst)
+        else:
+            urls = []
+            mirror = entry.get("mirror") or ""
+            link = entry.get("link") or ""
+            if mirror:
+                urls.append(mirror)
+            if link and link not in urls:
+                urls.append(link)
+            emit_progress(1, f"开始下载 {name}")
+            _download_file(urls, dst, entry.get("sha256") or "", expected_size=int(entry.get("size") or 0),
+                           on_progress=(lambda f: emit_progress(1 + f * 90, f"正在下载 {name} · {int(f * 100)}%")))
+            downloaded_weight = True
+    # config yaml
+    emit_progress(92, f"正在下载配置 {name}")
+    cls = entry.get("model_class") or ""
+    cfg_urls = []
+    if entry.get("config_url"):
+        cfg_urls.append(entry.get("config_url") + "?download=true")
+        cfg_urls.append(entry.get("config_url"))
+    cfg_urls.extend([
+        f"{MSST_CONFIG_URL_BASE}{cls}/{name}.yaml",
+        f"{MSST_CONFIG_URL_BASE}{cls}/{os.path.splitext(name)[0]}.yaml",
+    ])
+    cfg_dst = os.path.join(MSST_CONFIGS, name + ".yaml")
+    config_ok = os.path.isfile(cfg_dst)
+    if not config_ok:
+        try:
+            _download_file(cfg_urls, cfg_dst)
+            config_ok = True
+        except Exception:
+            config_ok = False
+    zh = read_json(MSST_ZH)
+    en = read_json(MSST_EN)
+    if config_ok and name not in (zh.get("config_paths") or {}):
+        low = name.lower()
+        if "dereverb" in low or "deverb" in low or "reverb" in low:
+            cat = "reverb"
+        elif "karaoke" in low:
+            cat = "kara"
+        elif entry.get("model_class") == "vocal_models" or "vocal" in low:
+            cat = "vocal"
+        else:
+            cat = "other"
+        mtype = entry.get("type") or "mel_band_roformer"
+        main_track = (entry.get("stems") or "vocals").split("/")[0].strip() or "vocals"
+        for obj in (zh, en):
+            for _, key, _ in CATS:
+                (obj.setdefault(key, {})).pop(name, None)
+            obj.setdefault(CAT_KEYS[cat], {})[name] = ""
+            obj.setdefault("config_paths", {})[name] = ["configs/" + os.path.basename(cfg_dst)]
+            obj.setdefault("model_types", {})[name] = mtype
+            obj.setdefault("main_tracks", {})[name] = main_track
+        write_json(MSST_ZH, zh)
+        write_json(MSST_EN, en)
+    msg = f"已下载 MSST 模型：{name}"
+    if not downloaded_weight:
+        msg = f"已有权重，跳过下载：{name}"
+    if not config_ok:
+        msg += "（配置 YAML 下载失败）"
+    emit_progress(100, f"下载完成：{name}")
+    return {"ok": True, "message": msg, "name": name}
+
+
+def _find_pymss_entry(name):
+    wanted = _norm_stem(name)
+    for m in load_pymss_catalog():
+        names = [m.get("name", "")] + list(m.get("aliases") or [])
+        if str(name) in names or any(_norm_stem(x) == wanted for x in names):
+            return m
+    return None
+
+
+def pymss_download(a):
+    name = str(a.get("name") or a.get("model") or "").strip()
+    entry = _find_pymss_entry(name)
+    if not entry:
+        raise RuntimeError(f"PyMSS 目录中找不到模型：{name}")
+    real_name = entry.get("name", name)
+    relpath = str(entry.get("relpath") or real_name)
+    local_path = os.path.join(PYMSS_MODELS, relpath)
+    os.makedirs(os.path.dirname(local_path), exist_ok=True)
+    idx = _msst_weight_index()
+    shared_name = _shared_msst_file(entry, idx)
+    if shared_name:
+        if not os.path.exists(local_path):
+            os.symlink(os.path.join(MSST_PRETRAIN, shared_name), local_path)
+        # shared config from MSST configs if available
+        zh = read_json(MSST_ZH)
+        cfgs = zh.get("config_paths", {}).get(shared_name) or []
+        cfg_rel = str(entry.get("config_relpath") or "")
+        if cfg_rel and cfgs:
+            cfg_src = os.path.join(MSST, cfgs[0])
+            cfg_dst = os.path.join(PYMSS_MODELS, cfg_rel)
+            if os.path.isfile(cfg_src):
+                os.makedirs(os.path.dirname(cfg_dst), exist_ok=True)
+                if not os.path.exists(cfg_dst):
+                    os.symlink(cfg_src, cfg_dst)
+        emit_progress(100, f"已复用共用权重：{real_name}")
+        return {"ok": True, "message": f"已复用共用权重：{real_name}（指向 {shared_name}）"}
+    if os.path.exists(local_path):
+        emit_progress(100, f"模型已安装：{real_name}")
+        return {"ok": True, "message": f"模型已安装：{real_name}"}
+    # download via pymss catalog downloader (ModelScope)
+    from pymss.model_download import download_model
+    emit_progress(1, f"开始下载 {real_name}")
+    last_pct = [0.0]
+    def _py_progress(done, total, message=""):
+        try:
+            pct = min(99.0, float(done) * 100.0 / float(total)) if total else last_pct[0]
+        except Exception:
+            pct = last_pct[0]
+        last_pct[0] = max(last_pct[0], pct)
+        emit_progress(max(1.0, last_pct[0]), f"正在下载 {real_name} · {int(max(1.0, last_pct[0]))}%")
+    res = download_model(real_name, model_dir=PYMSS_MODELS, source="modelscope", verify=True, force=False, progress_callback=_py_progress)
+    emit_progress(100, f"下载完成：{real_name}")
+    return {"ok": True, "message": f"已下载 PyMSS 模型：{real_name}", "result": str(res)[:200]}
+
+
+def pymss_delete(a):
+    name = str(a.get("name") or a.get("model") or "").strip()
+    entry = _find_pymss_entry(name)
+    if not entry:
+        raise RuntimeError(f"PyMSS 目录中找不到模型：{name}")
+    real_name = entry.get("name", name)
+    relpath = str(entry.get("relpath") or real_name)
+    local_path = os.path.join(PYMSS_MODELS, relpath)
+    removed = False
+    for rel in [relpath, str(entry.get("config_relpath") or "")] + list(entry.get("auxiliary_relpaths") or []):
+        if not rel:
+            continue
+        p = os.path.join(PYMSS_MODELS, rel)
+        if os.path.islink(p):
+            os.unlink(p)
+            removed = True
+        elif os.path.isfile(p):
+            trash_file(p)
+            removed = True
+    if not removed:
+        raise RuntimeError(f"模型未安装：{real_name}")
+    return {"ok": True, "message": f"已删除 PyMSS 条目：{real_name}（共用 MSST 权重不会删除）"}
+
+
+MS_SVC_HUB_MANIFEST = "xb-svcb-model.json"
+MS_SVC_HUB_MAGIC = "XB-SVCB-VOICE-MODEL"
+
+
+def _ms_api_json(url, method="GET", body=None, timeout=20):
+    data = None
+    headers = {"User-Agent": "SkyMS/1.0"}
+    if body is not None:
+        data = json.dumps(body).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    with urllib.request.urlopen(req, timeout=timeout, context=_ssl_context()) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def _svc_hub_manifest(repo_id):
+    import urllib.parse
+    repo = urllib.parse.quote(repo_id.strip("/"), safe="/")
+    q = urllib.parse.urlencode({"FilePath": MS_SVC_HUB_MANIFEST, "Revision": "master"})
+    url = f"https://www.modelscope.cn/api/v1/models/{repo}/repo?{q}"
+    try:
+        data = _ms_api_json(url, timeout=10)
+    except Exception:
+        return None
+    if not isinstance(data, dict) or data.get("magic") != MS_SVC_HUB_MAGIC:
+        return None
+    if not isinstance(data.get("files"), dict) or not data["files"].get("main_model"):
+        return None
+    return data
+
+
+def svc_hub_list(a):
+    from concurrent.futures import ThreadPoolExecutor
+    q = str(a.get("q") or "").strip()
+    name_query = q if q else "xb-svcb"
+    warning = ""
+    try:
+        d = _ms_api_json("https://www.modelscope.cn/api/v1/models", method="PUT",
+                         body={"Name": name_query, "PageNumber": 1, "PageSize": 60}, timeout=20)
+    except Exception as e:
+        return {"models": [], "warning": f"ModelScope 搜索失败：{e}"}
+    raw = ((d.get("Data") or {}).get("Models") or [])[:60]
+    cands = []
+    for m in raw:
+        owner = str(m.get("CreatedBy") or m.get("Path") or "").strip("/")
+        name = str(m.get("Name") or "").strip()
+        if not owner or not name:
+            continue
+        if not q and "xb-svcb" not in name.lower():
+            continue
+        cands.append((f"{owner}/{name}", m))
+    rows = []
+    def _one(pair):
+        repo_id, m = pair
+        man = _svc_hub_manifest(repo_id)
+        if not man:
+            return None
+        files = man.get("files") or {}
+        fw = str(man.get("framework") or "")
+        display = str(man.get("name") or m.get("ChineseName") or repo_id.split("/")[-1])
+        main = str(files.get("main_model") or "")
+        cfg = str(files.get("main_config") or "")
+        stem = os.path.splitext(os.path.basename(main))[0]
+        installed = bool(stem) and os.path.isfile(os.path.join(SVC_MODELS, stem + ".pth"))
+        desc = str(man.get("description") or m.get("Description") or "")
+        tags = man.get("tags") if isinstance(man.get("tags"), list) else []
+        row = {
+            "id": "svchub:" + repo_id,
+            "engine": "svc_hub",
+            "repo_id": repo_id,
+            "name": display,
+            "framework": fw,
+            "framework_label": str(man.get("framework_label") or fw),
+            "sample_rate": str(man.get("sample_rate") or ""),
+            "desc": desc,
+            "tags": [str(t) for t in tags],
+            "files": files,
+            "main_model": os.path.basename(main),
+            "compatible": (fw == "so-vits-svc" and bool(cfg)),
+            "installed": installed,
+            "downloads": int(m.get("Downloads") or 0),
+        }
+        return row
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        for r in ex.map(_one, cands):
+            if r:
+                rows.append(r)
+    rows.sort(key=lambda x: (not x.get("compatible"), not x.get("installed"), -x.get("downloads", 0), x["name"].lower()))
+    return {"models": rows, "warning": warning}
+
+
+def _download_ms_repo_file(repo_id, file_path, dest, on_chunk=None, expected_size=0):
+    import urllib.parse
+    repo = urllib.parse.quote(repo_id.strip("/"), safe="/")
+    q = urllib.parse.urlencode({"FilePath": file_path, "Revision": "master"})
+    url = f"https://www.modelscope.cn/api/v1/models/{repo}/repo?{q}"
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    tmp = dest + ".part"
+    req = urllib.request.Request(url, headers={"User-Agent": "SkyMS/1.0"})
+    with urllib.request.urlopen(req, timeout=120, context=_ssl_context()) as r, open(tmp, "wb") as f:
+        while True:
+            chunk = r.read(1024 * 512)
+            if not chunk:
+                break
+            f.write(chunk)
+            if on_chunk:
+                on_chunk(len(chunk))
+    actual = os.path.getsize(tmp)
+    if expected_size and actual != expected_size:
+        try: os.remove(tmp)
+        except OSError: pass
+        raise RuntimeError(f"大小校验失败：{os.path.basename(file_path)} {actual}/{expected_size}")
+    os.replace(tmp, dest)
+
+
+def svc_hub_download(a):
+    import urllib.parse
+    repo_id = str(a.get("repo_id") or "").strip().strip("/")
+    if "/" not in repo_id:
+        raise RuntimeError("无效的 ModelScope 仓库")
+    man = _svc_hub_manifest(repo_id)
+    if not man:
+        raise RuntimeError("模型清单校验失败，不是 XB-SVCB 音色模型")
+    fw = str(man.get("framework") or "")
+    if fw != "so-vits-svc":
+        raise RuntimeError(f"当前只支持下载 So-VITS-SVC 架构模型（该模型为 {man.get('framework_label') or fw}）")
+    files = man.get("files") or {}
+    main_name = os.path.basename(str(files.get("main_model") or ""))
+    cfg_name = str(files.get("main_config") or "")
+    if not main_name or not cfg_name:
+        raise RuntimeError("模型清单缺少主权重或主配置")
+    stem = os.path.splitext(main_name)[0]
+    main_dst = os.path.join(SVC_MODELS, main_name if main_name.lower().endswith(".pth") else stem + ".pth")
+    main_base = os.path.basename(main_dst)
+    cfg_dst = os.path.join(SVC_MODELS, os.path.splitext(main_base)[0] + ".json")
+    jobs = [(str(files.get("main_model")), main_dst)]
+    jobs.append((cfg_name, cfg_dst))
+    if files.get("diffusion_model"):
+        jobs.append((str(files.get("diffusion_model")), os.path.join(SVC_DIFF, os.path.basename(str(files.get("diffusion_model"))))))
+    if files.get("diffusion_config"):
+        jobs.append((str(files.get("diffusion_config")), os.path.join(SVC_MODELS, os.path.basename(str(files.get("diffusion_config"))))))
+    # sizes
+    sizes = {}
+    try:
+        repo = urllib.parse.quote(repo_id, safe="/")
+        fd = _ms_api_json(f"https://www.modelscope.cn/api/v1/models/{repo}/repo/files?Revision=master&Recursive=true", timeout=20)
+        for rec in ((fd.get("Data") or {}).get("Files") or []):
+            p = str(rec.get("Path") or "")
+            if p:
+                sizes[p] = int(rec.get("Size") or 0)
+    except Exception:
+        pass
+    total = sum(max(0, sizes.get(path, 0)) for path, _ in jobs) or 0
+    done = [0]
+    emit_progress(1, f"开始下载 {man.get('name') or repo_id}")
+    for src, dst in jobs:
+        exp = max(0, sizes.get(src, 0))
+        def _cb(n):
+            done[0] += n
+            if total > 0:
+                emit_progress(1 + min(99.0, done[0] * 98.0 / total), f"正在下载 {os.path.basename(dst)} · {int(min(100, done[0]*100/total))}%")
+            else:
+                emit_progress(50, f"正在下载 {os.path.basename(dst)}")
+        _download_ms_repo_file(repo_id, src, dst, on_chunk=_cb, expected_size=exp)
+    emit_progress(100, f"下载完成：{man.get('name') or repo_id}")
+    return {"ok": True, "message": f"已下载 SVC 模型：{man.get('name') or repo_id}", "model": main_base}
+
+
+# ---------------------------------------------------------------------------
+# SVC 底模 / 运行组件（只包含推理运行依赖；不含训练底模 G_0/D_0/model_0.pt 与用户音色模型）
+# 清单与官方下载地址对应 so-vits-svc 4.1 README_zh_CN.md；HF 源带 hf-mirror.com 回退。
+# ---------------------------------------------------------------------------
+SVC_PRETRAIN_CATALOG = [
+    {
+        "id": "contentvec", "required": True, "name": "ContentVec 编码器", "category": "encoder", "category_label": "编码器",
+        "desc": "vec768l12 / vec256l9 通用内容编码器（hubert_base.pt，安装为 checkpoint_best_legacy_500.pt）",
+        "filename": "checkpoint_best_legacy_500.pt", "kind": "file", "size": 189507909,
+        "urls": [
+            "https://huggingface.co/lj1995/VoiceConversionWebUI/resolve/main/hubert_base.pt",
+            "https://hf-mirror.com/lj1995/VoiceConversionWebUI/resolve/main/hubert_base.pt",
+        ],
+    },
+    {
+        "id": "hubertsoft", "required": True, "name": "HubertSoft 编码器", "category": "encoder", "category_label": "编码器",
+        "desc": "hubertsoft 声线模型使用的 Soft-VC Hubert 编码器",
+        "filename": "hubert-soft-0d54a1f4.pt", "kind": "file", "size": 378435957,
+        "urls": ["https://github.com/bshall/hubert/releases/download/v0.1/hubert-soft-0d54a1f4.pt"],
+    },
+    {
+        "id": "whisper_ppg", "required": True, "name": "Whisper-ppg 编码器（medium）", "category": "encoder", "category_label": "编码器",
+        "desc": "whisper-ppg 使用的 Whisper medium 权重",
+        "filename": "medium.pt", "kind": "file", "size": 1528008539,
+        "urls": ["https://openaipublic.azureedge.net/main/whisper/models/345ae4da62f9b3d59415adc60127b97c714f32e89e936602e85993674d08dcb1/medium.pt"],
+    },
+    {
+        "id": "whisper_ppg_large", "required": False, "name": "Whisper-ppg-large 编码器（large-v2）", "category": "encoder", "category_label": "编码器",
+        "desc": "whisper-ppg-large 使用的 Whisper large-v2 权重",
+        "filename": "large-v2.pt", "kind": "file", "size": 3086999982,
+        "urls": ["https://openaipublic.azureedge.net/main/whisper/models/81f7c96c852ee8fc832187b0132e569d6c3065a3252ed18e56effd0b6a73e524/large-v2.pt"],
+    },
+    {
+        "id": "cnhubertlarge", "required": False, "name": "cnhubertlarge 编码器", "category": "encoder", "category_label": "编码器",
+        "desc": "cnhubertlarge 使用的中文 HuBERT large fairseq 权重",
+        "filename": "chinese-hubert-large-fairseq-ckpt.pt", "kind": "file", "size": 3799503913,
+        "urls": [
+            "https://huggingface.co/TencentGameMate/chinese-hubert-large/resolve/main/chinese-hubert-large-fairseq-ckpt.pt",
+            "https://hf-mirror.com/TencentGameMate/chinese-hubert-large/resolve/main/chinese-hubert-large-fairseq-ckpt.pt",
+        ],
+    },
+    {
+        "id": "dphubert", "required": False, "name": "DPHuBERT 编码器", "category": "encoder", "category_label": "编码器",
+        "desc": "dphubert 使用的 DPHuBERT-sp0.75 蒸馏 HuBERT 权重",
+        "filename": "DPHuBERT-sp0.75.pth", "kind": "file", "size": 99132650,
+        "urls": [
+            "https://huggingface.co/pyf98/DPHuBERT/resolve/main/DPHuBERT-sp0.75.pth",
+            "https://hf-mirror.com/pyf98/DPHuBERT/resolve/main/DPHuBERT-sp0.75.pth",
+        ],
+    },
+    {
+        "id": "rmvpe", "required": True, "name": "RMVPE F0 预测器", "category": "f0", "category_label": "F0 预测器",
+        "desc": "rmvpe 音高提取模型（推荐）",
+        "filename": "rmvpe.pt", "kind": "file", "size": 368492925,
+        "urls": [
+            "https://huggingface.co/datasets/ylzz1997/rmvpe_pretrain_model/resolve/main/rmvpe.pt",
+            "https://hf-mirror.com/datasets/ylzz1997/rmvpe_pretrain_model/resolve/main/rmvpe.pt",
+        ],
+    },
+    {
+        "id": "fcpe", "required": True, "name": "FCPE F0 预测器", "category": "f0", "category_label": "F0 预测器",
+        "desc": "fcpe 快速音高提取模型",
+        "filename": "fcpe.pt", "kind": "file", "size": 69005189,
+        "urls": [
+            "https://huggingface.co/datasets/ylzz1997/rmvpe_pretrain_model/resolve/main/fcpe.pt",
+            "https://hf-mirror.com/datasets/ylzz1997/rmvpe_pretrain_model/resolve/main/fcpe.pt",
+        ],
+    },
+    {
+        "id": "nsf_hifigan", "required": True, "name": "NSF-HIFIGAN 声码器", "category": "vocoder", "category_label": "声码器",
+        "desc": "NSF-HIFIGAN 增强器与浅扩散推理所需的声码器（zip 自动解压到 pretrain/nsf_hifigan）",
+        "filename": "nsf_hifigan", "kind": "zip_dir", "size": 52778967,
+        "urls": ["https://github.com/openvpi/vocoders/releases/download/nsf-hifigan-v1/nsf_hifigan_20221211.zip"],
+    },
+]
+
+
+def _svc_pretrain_installed(item):
+    if item.get("kind") == "zip_dir":
+        d = os.path.join(SVC_PRETRAIN, item["filename"])
+        return os.path.isfile(os.path.join(d, "model")) and os.path.isfile(os.path.join(d, "config.json"))
+    return os.path.isfile(os.path.join(SVC_PRETRAIN, item["filename"]))
+
+
+def svc_pretrain_list(a=None):
+    rows = []
+    # 必装项置顶（保持清单内顺序），其余随后
+    ordered = sorted(SVC_PRETRAIN_CATALOG, key=lambda it: (0 if it.get("required") else 1))
+    for it in ordered:
+        installed = _svc_pretrain_installed(it)
+        if it.get("kind") == "zip_dir":
+            path = os.path.join(SVC_PRETRAIN, it["filename"])
+            actual = fsize(os.path.join(path, "model")) if installed else 0
+        else:
+            path = os.path.join(SVC_PRETRAIN, it["filename"])
+            actual = fsize(path) if installed else 0
+        rows.append({
+            "id": it["id"], "name": it["name"], "category": it["category"],
+            "category_label": it["category_label"], "desc": it["desc"],
+            "filename": it["filename"], "size": actual or int(it.get("size") or 0),
+            "installed": installed, "required": bool(it.get("required")), "path": path,
+        })
+    return {"items": rows, "pretrain_dir": SVC_PRETRAIN}
+
+
+def svc_pretrain_download(a):
+    item_id = str(a.get("id") or "").strip()
+    item = next((it for it in SVC_PRETRAIN_CATALOG if it["id"] == item_id), None)
+    if not item:
+        raise RuntimeError("未知的 SVC 底模：" + item_id)
+    os.makedirs(SVC_PRETRAIN, exist_ok=True)
+    if _svc_pretrain_installed(item):
+        return {"ok": True, "message": f"已安装 {item['name']}，无需重复下载", "id": item_id}
+    name = item["name"]
+    urls = item.get("urls") or []
+    expected = int(item.get("size") or 0)
+    if item.get("kind") == "zip_dir":
+        import zipfile
+        zip_path = os.path.join(SVC_PRETRAIN, ".download_" + item_id + ".zip")
+        emit_progress(1, f"开始下载 {name}")
+        _download_file(urls, zip_path, timeout=120, expected_size=expected,
+                       on_progress=lambda f: emit_progress(1 + f * 88.0, f"正在下载 {name} · {int(f * 100)}%"))
+        if expected and fsize(zip_path) != expected:
+            try: os.remove(zip_path)
+            except OSError: pass
+            raise RuntimeError(f"大小校验失败：{name}")
+        target = os.path.join(SVC_PRETRAIN, item["filename"])
+        if os.path.isdir(target):
+            shutil.rmtree(target, ignore_errors=True)
+        try:
+            with zipfile.ZipFile(zip_path) as zf:
+                zf.extractall(SVC_PRETRAIN)
+        finally:
+            try: os.remove(zip_path)
+            except OSError: pass
+        if not (os.path.isfile(os.path.join(target, "model")) and os.path.isfile(os.path.join(target, "config.json"))):
+            raise RuntimeError("解压后缺少 model/config.json，请检查压缩包")
+        emit_progress(100, f"下载完成：{name}")
+        return {"ok": True, "message": f"已安装 SVC 底模：{name}", "id": item_id}
+    dest = os.path.join(SVC_PRETRAIN, item["filename"])
+    emit_progress(1, f"开始下载 {name}")
+    _download_file(urls, dest, timeout=120, expected_size=expected,
+                   on_progress=lambda f: emit_progress(1 + f * 98.0, f"正在下载 {name} · {int(f * 100)}%"))
+    if expected and fsize(dest) != expected:
+        try: os.remove(dest)
+        except OSError: pass
+        raise RuntimeError(f"大小校验失败：{name}")
+    emit_progress(100, f"下载完成：{name}")
+    return {"ok": True, "message": f"已安装 SVC 底模：{name}", "id": item_id}
+
+
+# ---------------------------------------------------------------------------
+# SVC 训练底模（So-VITS 4.1 G_0/D_0 与扩散 model_0；来源 HuggingFace Sucial/so-vits-svc4.1-pretrain_model）
+# 本地路径与 svc_bridge.py 的 PRETRAIN / DIFF_PRETRAIN 保持一致。
+# ---------------------------------------------------------------------------
+_SVC_TRAIN_BASE = "https://huggingface.co/Sucial/so-vits-svc4.1-pretrain_model/resolve/main/"
+_SVC_TRAIN_MIRROR = "https://hf-mirror.com/Sucial/so-vits-svc4.1-pretrain_model/resolve/main/"
+SVC_TRAIN_PRETRAIN_CATALOG = [
+    {
+        "id": "train_vec768l12", "name": "So-VITS 训练底模（vec768l12）", "category": "sovits", "category_label": "SoVITS 训练",
+        "desc": "默认 ContentVec vec768l12 的生成器 / 判别器底模（G_0.pth + D_0.pth）",
+        "local_dir": "768l12",
+        "files": [
+            {"filename": "G_0.pth", "remote": "vec768l12/G_0.pth", "size": 209268661},
+            {"filename": "D_0.pth", "remote": "vec768l12/D_0.pth", "size": 187027770},
+        ],
+    },
+    {
+        "id": "train_vec768l12_tiny", "name": "So-VITS 训练底模（vec768l12 tiny）", "category": "sovits", "category_label": "SoVITS 训练",
+        "desc": "tiny 模式 vec768l12_vol_emb 的生成器 / 判别器底模（G_0.pth + D_0.pth）",
+        "local_dir": "tiny/vec768l12_vol_emb",
+        "files": [
+            {"filename": "G_0.pth", "remote": "tiny/vec768l12_vol_emb/G_0.pth", "size": 128459314},
+            {"filename": "D_0.pth", "remote": "tiny/vec768l12_vol_emb/D_0.pth", "size": 187029190},
+        ],
+    },
+    {
+        "id": "train_hubertsoft", "name": "So-VITS 训练底模（hubertsoft）", "category": "sovits", "category_label": "SoVITS 训练",
+        "desc": "HubertSoft 编码器的生成器 / 判别器底模（G_0.pth + D_0.pth）",
+        "local_dir": "hubertsoft",
+        "files": [
+            {"filename": "G_0.pth", "remote": "hubertsoft/G_0.pth", "size": 152358837},
+            {"filename": "D_0.pth", "remote": "hubertsoft/D_0.pth", "size": 187027770},
+        ],
+    },
+    {
+        "id": "train_whisper_ppg", "name": "So-VITS 训练底模（whisper-ppg）", "category": "sovits", "category_label": "SoVITS 训练",
+        "desc": "Whisper-ppg 编码器的生成器 / 判别器底模（G_0.pth + D_0.pth）",
+        "local_dir": "whisper-ppg",
+        "files": [
+            {"filename": "G_0.pth", "remote": "whisper-ppg/G_0.pth", "size": 237719813},
+            {"filename": "D_0.pth", "remote": "whisper-ppg/D_0.pth", "size": 187027205},
+        ],
+    },
+    {
+        "id": "train_vec256l9", "name": "So-VITS 训练底模（vec256l9）", "category": "sovits", "category_label": "SoVITS 训练",
+        "desc": "vec256l9 编码器的生成器 / 判别器底模（G_0.pth + D_0.pth）",
+        "local_dir": "",
+        "files": [
+            {"filename": "G_0.pth", "remote": "vec256l9/G_0.pth", "size": 180619621},
+            {"filename": "D_0.pth", "remote": "vec256l9/D_0.pth", "size": 187018271},
+        ],
+    },
+    {
+        "id": "diff_vec768l12", "name": "扩散训练底模（vec768l12）", "category": "diff", "category_label": "扩散训练",
+        "desc": "vec768l12 扩散模型预训练底模 model_0.pt",
+        "local_dir": "diffusion/768l12",
+        "files": [
+            {"filename": "model_0.pt", "remote": "diffusion/768l12/model_0.pt", "size": 220895384},
+        ],
+    },
+    {
+        "id": "diff_768l12_max100", "name": "扩散训练底模（vec768l12 max100）", "category": "diff", "category_label": "扩散训练",
+        "desc": "浅扩散 k_step_max=100 使用的 model_0.pt",
+        "local_dir": "diffusion/768l12/max100",
+        "files": [
+            {"filename": "model_0.pt", "remote": "diffusion/768l12/max100/model_0.pt", "size": 325929182},
+        ],
+    },
+    {
+        "id": "diff_hubertsoft", "name": "扩散训练底模（hubertsoft）", "category": "diff", "category_label": "扩散训练",
+        "desc": "hubertsoft 扩散模型预训练底模 model_0.pt",
+        "local_dir": "diffusion/hubertsoft",
+        "files": [
+            {"filename": "model_0.pt", "remote": "diffusion/hubertsoft/model_0.pt", "size": 220371096},
+        ],
+    },
+    {
+        "id": "diff_whisper_ppg", "name": "扩散训练底模（whisper-ppg）", "category": "diff", "category_label": "扩散训练",
+        "desc": "whisper-ppg 扩散模型预训练底模 model_0.pt",
+        "local_dir": "diffusion/whisper-ppg",
+        "files": [
+            {"filename": "model_0.pt", "remote": "diffusion/whisper-ppg/model_0.pt", "size": 221156297},
+        ],
+    },
+]
+
+
+def _svc_train_file_ok(it, f):
+    path = os.path.join(SVC_TRAIN_PRETRAIN, it["local_dir"], f["filename"])
+    expected = int(f.get("size") or 0)
+    return os.path.isfile(path) and (not expected or fsize(path) == expected)
+
+
+def _svc_train_installed(it):
+    return all(_svc_train_file_ok(it, f) for f in it["files"])
+
+
+def svc_train_pretrain_list(a=None):
+    rows = []
+    for it in SVC_TRAIN_PRETRAIN_CATALOG:
+        installed = _svc_train_installed(it)
+        actual = 0
+        for f in it["files"]:
+            fp = os.path.join(SVC_TRAIN_PRETRAIN, it["local_dir"], f["filename"])
+            if os.path.isfile(fp):
+                actual += fsize(fp)
+        path = os.path.join(SVC_TRAIN_PRETRAIN, it["local_dir"]) if it["local_dir"] else os.path.join(SVC_TRAIN_PRETRAIN, it["files"][0]["filename"])
+        rows.append({
+            "id": it["id"], "name": it["name"], "category": it["category"],
+            "category_label": it["category_label"], "desc": it["desc"],
+            "filename": " + ".join(f["filename"] for f in it["files"]),
+            "size": actual or sum(int(f.get("size") or 0) for f in it["files"]),
+            "installed": installed, "path": path,
+        })
+    return {"items": rows, "pretrain_dir": SVC_TRAIN_PRETRAIN}
+
+
+def svc_train_pretrain_download(a):
+    item_id = str(a.get("id") or "").strip()
+    item = next((it for it in SVC_TRAIN_PRETRAIN_CATALOG if it["id"] == item_id), None)
+    if not item:
+        raise RuntimeError("未知的 SVC 训练底模：" + item_id)
+    if _svc_train_installed(item):
+        return {"ok": True, "message": f"已安装 {item['name']}，无需重复下载", "id": item_id}
+    name = item["name"]
+    total = sum(int(f.get("size") or 0) for f in item["files"]) or 1
+    done_base = 0
+    for f in item["files"]:
+        dest = os.path.join(SVC_TRAIN_PRETRAIN, item["local_dir"], f["filename"])
+        if _svc_train_file_ok(item, f):
+            done_base += int(f.get("size") or 0)
+            continue
+        urls = [
+            _SVC_TRAIN_BASE + f["remote"],
+            _SVC_TRAIN_MIRROR + f["remote"],
+        ]
+        size = int(f.get("size") or 0)
+        start = done_base
+        fname = f["filename"]
+        emit_progress(1 + 98.0 * start / total, f"开始下载 {name} · {fname}")
+        _download_file(urls, dest, timeout=120, expected_size=size,
+                       on_progress=lambda frac, start=start, fname=fname: emit_progress(
+                           1 + 98.0 * (start + frac * size) / total,
+                           f"正在下载 {name} · {fname} {int(frac * 100)}%"))
+        if size and fsize(dest) != size:
+            try: os.remove(dest)
+            except OSError: pass
+            raise RuntimeError(f"大小校验失败：{name} / {fname}")
+        done_base += size
+    if not _svc_train_installed(item):
+        raise RuntimeError(f"{name} 文件不完整，请检查磁盘空间后重试")
+    emit_progress(100, f"下载完成：{name}")
+    return {"ok": True, "message": f"已安装 SVC 训练底模：{name}", "id": item_id}
+
+
+def list_all():
+    zh = read_json(MSST_ZH)
+    items = []
+    for cid, key, label in CATS:
+        for name, desc in (zh.get(key) or {}).items():
+            if name == "None":
+                continue
+            w = os.path.join(MSST_PRETRAIN, name)
+            paths = zh.get("config_paths", {}).get(name) or []
+            cfg_abs = [os.path.join(MSST, p) for p in paths]
+            missing = [p for p, ap in zip(paths, cfg_abs) if not os.path.isfile(ap)]
+            items.append({
+                "id": cid + ":" + name,
+                "engine": "msst",
+                "name": name,
+                "category": cid,
+                "category_label": label,
+                "desc": desc or "",
+                "size": fsize(w),
+                "exists": os.path.isfile(w),
+                "configs": paths,
+                "configs_ok": len(paths) > 0 and not missing,
+                "missing_configs": missing,
+                "type": zh.get("model_types", {}).get(name, ""),
+                "main_track": str(zh.get("main_tracks", {}).get(name, "")),
+                "path": w,
+            })
+    items.sort(key=lambda x: (x["category"], x["name"].lower()))
+
+    svc_items = []
+    if os.path.isdir(SVC_MODELS):
+        for fn in sorted(os.listdir(SVC_MODELS)):
+            if not fn.lower().endswith(".pth"):
+                continue
+            stem = os.path.splitext(fn)[0]
+            p = os.path.join(SVC_MODELS, fn)
+            jp = os.path.join(SVC_MODELS, stem + ".json")
+            svc_items.append({
+                "id": fn,
+                "engine": "svc",
+                "name": fn,
+                "stem": stem,
+                "size": fsize(p),
+                "exists": os.path.isfile(p),
+                "config": stem + ".json" if os.path.isfile(jp) else "",
+                "config_ok": os.path.isfile(jp),
+                "path": p,
+            })
+
+    diff_items = []
+    if os.path.isdir(SVC_DIFF):
+        for fn in sorted(os.listdir(SVC_DIFF)):
+            if not fn.lower().endswith(".pt"):
+                continue
+            stem = os.path.splitext(fn)[0]
+            p = os.path.join(SVC_DIFF, fn)
+            yp = os.path.join(SVC_MODELS, stem + ".yaml")
+            diff_items.append({
+                "id": fn,
+                "engine": "svc_diff",
+                "name": fn,
+                "stem": stem,
+                "size": fsize(p),
+                "exists": os.path.isfile(p),
+                "config": stem + ".yaml" if os.path.isfile(yp) else "",
+                "config_ok": os.path.isfile(yp),
+                "path": p,
+            })
+
+    return {
+        "msst": items,
+        "pymss": pymss_list(),
+        "svc": svc_items,
+        "diffusions": diff_items,
+        "paths": {
+            "msst_pretrain": MSST_PRETRAIN,
+            "msst_configs": MSST_CONFIGS,
+            "pymss_models": PYMSS_MODELS,
+            "svc_models": SVC_MODELS,
+            "svc_diffusion": SVC_DIFF,
+        },
+    }
+
+
+def msst_import(a):
+    src_w = a.get("weight", "")
+    src_cfg = a.get("config", "")
+    src_fast = a.get("fast_config", "")
+    if not src_w or not os.path.isfile(src_w):
+        raise RuntimeError("请选择 MSST 模型权重文件（.ckpt/.chpt）")
+    if not src_cfg or not os.path.isfile(src_cfg):
+        raise RuntimeError("请选择 MSST 配置文件（.yaml）")
+    if src_fast and not os.path.isfile(src_fast):
+        raise RuntimeError("fast 配置文件不存在")
+    cat = a.get("category", "vocal")
+    if cat not in CAT_IDS:
+        raise RuntimeError("未知的模型分类")
+    name = (a.get("name") or os.path.basename(src_w)).strip()
+    if not name:
+        raise RuntimeError("模型文件名不能为空")
+    if not name.lower().endswith((".ckpt", ".chpt")):
+        raise RuntimeError("MSST 权重必须是 .ckpt 或 .chpt 文件")
+    if "/" in name or "\\" in name:
+        raise RuntimeError("模型文件名不能包含路径分隔符")
+    overwrite = bool(a.get("overwrite"))
+    dst_w = os.path.join(MSST_PRETRAIN, name)
+    if os.path.exists(dst_w) and not overwrite:
+        raise RuntimeError(f"模型已存在：{name}。如需替换请勾选“覆盖已有文件”")
+
+    os.makedirs(MSST_PRETRAIN, exist_ok=True)
+    os.makedirs(MSST_CONFIGS, exist_ok=True)
+    # Copy weight
+    if os.path.abspath(src_w) != os.path.abspath(dst_w):
+        shutil.copy2(src_w, dst_w)
+
+    # Copy configs; keep original config basenames where possible.
+    config_rel = []
+    cfg_sources = [src_cfg] + ([src_fast] if src_fast else [])
+    for idx, sp in enumerate(cfg_sources):
+        base = os.path.basename(sp)
+        dst_c = os.path.join(MSST_CONFIGS, base)
+        if os.path.exists(dst_c) and os.path.abspath(sp) != os.path.abspath(dst_c):
+            if not overwrite:
+                # Avoid clobbering another model's config file.
+                dst_c = unique_path(MSST_CONFIGS, base)
+            else:
+                # If overwriting, only overwrite when this config belongs to the target model.
+                existing = read_json(MSST_ZH)
+                used_by = []
+                for m, ps in (existing.get("config_paths") or {}).items():
+                    if any(os.path.normpath(os.path.join(MSST, p)) == os.path.normpath(dst_c) for p in ps):
+                        used_by.append(m)
+                if any(m != name for m in used_by):
+                    dst_c = unique_path(MSST_CONFIGS, base)
+        if os.path.abspath(sp) != os.path.abspath(dst_c):
+            shutil.copy2(sp, dst_c)
+        config_rel.append("configs/" + os.path.basename(dst_c))
+
+    zh = read_json(MSST_ZH)
+    en = read_json(MSST_EN)
+    desc = a.get("description", "") or ""
+    mtype = a.get("type", "mel_band_roformer") or "mel_band_roformer"
+    main_track = a.get("main_track", "vocals") or "vocals"
+    for obj in (zh, en):
+        for _, key, _ in CATS:
+            d = obj.setdefault(key, {})
+            d.pop(name, None)
+        obj.setdefault(CAT_KEYS[cat], {})[name] = desc
+        obj.setdefault("config_paths", {})[name] = config_rel
+        obj.setdefault("model_types", {})[name] = mtype
+        obj.setdefault("main_tracks", {})[name] = main_track
+    write_json(MSST_ZH, zh)
+    write_json(MSST_EN, en)
+    return {"ok": True, "message": f"已导入 MSST 模型：{name}（{dict((c[0], c[2]) for c in CATS)[cat]}）", "name": name}
+
+
+def _zip_write_text(zf, name, text):
+    zi = zipfile.ZipInfo(name)
+    zi.compress_type = zipfile.ZIP_STORED
+    zf.writestr(zi, text)
+
+
+def msst_export(a):
+    model = a.get("model", "")
+    dest = a.get("dest", "")
+    if not model or not dest:
+        raise RuntimeError("缺少模型或导出目录")
+    w = os.path.join(MSST_PRETRAIN, model)
+    if not os.path.isfile(w):
+        raise RuntimeError(f"找不到模型文件：{model}")
+    os.makedirs(dest, exist_ok=True)
+    stem = os.path.splitext(model)[0]
+    out_zip = unique_path(dest, stem + "_MSST.zip")
+    zh = read_json(MSST_ZH)
+    configs = zh.get("config_paths", {}).get(model) or []
+    copied = []
+    meta = {
+        "engine": "msst",
+        "name": model,
+        "category": next((cid for cid, key, _ in CATS if model in (zh.get(key) or {})), "other"),
+        "type": zh.get("model_types", {}).get(model, ""),
+        "main_track": str(zh.get("main_tracks", {}).get(model, "")),
+        "description": next((d for _, key, _ in CATS for m, d in (zh.get(key) or {}).items() if m == model), ""),
+        "weight": model,
+        "config_paths": [],
+    }
+    with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_STORED) as zf:
+        zf.write(w, model)
+        for p in configs:
+            src = os.path.join(MSST, p)
+            if os.path.isfile(src):
+                rel = os.path.normpath(p)
+                if rel.startswith("..") or os.path.isabs(rel):
+                    rel = os.path.join("configs", os.path.basename(src))
+                zf.write(src, rel.replace("\\", "/"))
+                copied.append(rel.replace("\\", "/"))
+        meta["config_paths"] = copied
+        _zip_write_text(zf, "metadata.json", json.dumps(meta, ensure_ascii=False, indent=2))
+    return {"ok": True, "message": f"已导出模型包：{out_zip}", "path": out_zip}
+
+def msst_delete(a):
+    model = a.get("model", "")
+    if not model or model == "None":
+        raise RuntimeError("无效的模型名")
+    zh = read_json(MSST_ZH)
+    en = read_json(MSST_EN)
+    if not any(model in (obj.get(key) or {}) for obj in (zh, en) for _, key, _ in CATS):
+        raise RuntimeError(f"模型不存在：{model}")
+    # configs owned only by this model can be removed after catalog update
+    all_cfgs = set()
+    for obj in (zh, en):
+        for _, key, _ in CATS:
+            for m in (obj.get(key) or {}):
+                if m == model or m == "None":
+                    continue
+                for p in (obj.get("config_paths", {}).get(m) or []):
+                    all_cfgs.add(os.path.normpath(os.path.join(MSST, p)))
+    own_cfgs = []
+    for obj in (zh, en):
+        for p in (obj.get("config_paths", {}).get(model) or []):
+            ap = os.path.normpath(os.path.join(MSST, p))
+            if ap not in all_cfgs and os.path.isfile(ap):
+                own_cfgs.append(ap)
+    for obj in (zh, en):
+        for _, key, _ in CATS:
+            (obj.get(key) or {}).pop(model, None)
+        for k in ("config_paths", "model_types", "main_tracks"):
+            (obj.get(k) or {}).pop(model, None)
+    write_json(MSST_ZH, zh)
+    write_json(MSST_EN, en)
+    trash_file(os.path.join(MSST_PRETRAIN, model))
+    for cp in dict.fromkeys(own_cfgs):
+        trash_file(cp)
+    return {"ok": True, "message": f"已删除 MSST 模型：{model}（文件已移到废纸篓）"}
+
+
+def svc_import(a):
+    src_w = a.get("weight", "")
+    src_j = a.get("config", "")
+    src_d = a.get("diffusion", "")
+    src_y = a.get("diff_config", "")
+    if not src_w or not os.path.isfile(src_w):
+        raise RuntimeError("请选择 SVC 模型权重文件（.pth）")
+    if not src_j or not os.path.isfile(src_j):
+        # Try sibling json with same stem
+        guess = os.path.splitext(src_w)[0] + ".json"
+        if os.path.isfile(guess):
+            src_j = guess
+        else:
+            raise RuntimeError("SVC 模型需要配套的 .json 配置文件")
+    name = (a.get("name") or os.path.basename(src_w)).strip()
+    if not name.lower().endswith(".pth"):
+        name += ".pth"
+    if "/" in name or "\\" in name:
+        raise RuntimeError("模型文件名不能包含路径分隔符")
+    stem = os.path.splitext(name)[0]
+    overwrite = bool(a.get("overwrite"))
+    dst_w = os.path.join(SVC_MODELS, name)
+    dst_j = os.path.join(SVC_MODELS, stem + ".json")
+    if os.path.exists(dst_w) and not overwrite:
+        raise RuntimeError(f"模型已存在：{name}。如需替换请勾选“覆盖已有文件”")
+    if not os.path.isdir(SVC_MODELS):
+        raise RuntimeError("找不到 SVC 模型目录")
+    if os.path.abspath(src_w) != os.path.abspath(dst_w):
+        shutil.copy2(src_w, dst_w)
+    if os.path.abspath(src_j) != os.path.abspath(dst_j):
+        shutil.copy2(src_j, dst_j)
+    if src_d:
+        if not os.path.isfile(src_d):
+            raise RuntimeError("扩散模型文件不存在")
+        if not os.path.isdir(SVC_DIFF):
+            os.makedirs(SVC_DIFF, exist_ok=True)
+        dbase = os.path.basename(src_d)
+        ddst = os.path.join(SVC_DIFF, dbase)
+        if os.path.exists(ddst) and not overwrite and os.path.abspath(src_d) != os.path.abspath(ddst):
+            ddst = unique_path(SVC_DIFF, dbase)
+        if os.path.abspath(src_d) != os.path.abspath(ddst):
+            shutil.copy2(src_d, ddst)
+        if src_y:
+            if not os.path.isfile(src_y):
+                raise RuntimeError("扩散配置文件不存在")
+            ybase = os.path.basename(src_y)
+            ydst = os.path.join(SVC_MODELS, ybase)
+            if os.path.exists(ydst) and not overwrite and os.path.abspath(src_y) != os.path.abspath(ydst):
+                ydst = unique_path(SVC_MODELS, ybase)
+            if os.path.abspath(src_y) != os.path.abspath(ydst):
+                shutil.copy2(src_y, ydst)
+    return {"ok": True, "message": f"已导入 SVC 模型：{name}"}
+
+
+def svc_export(a):
+    model = a.get("model", "")
+    dest = a.get("dest", "")
+    if not model or not dest:
+        raise RuntimeError("缺少模型或导出目录")
+    w = os.path.join(SVC_MODELS, model)
+    if not os.path.isfile(w):
+        raise RuntimeError(f"找不到模型文件：{model}")
+    stem = os.path.splitext(model)[0]
+    jp = os.path.join(SVC_MODELS, stem + ".json")
+    dp = os.path.join(SVC_DIFF, stem + ".pt")
+    yp = os.path.join(SVC_MODELS, stem + ".yaml")
+    os.makedirs(dest, exist_ok=True)
+    out_zip = unique_path(dest, stem + "_SVC.zip")
+    meta = {"engine": "svc", "name": model, "weight": model, "config": "", "diffusion": "", "diff_config": ""}
+    with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_STORED) as zf:
+        zf.write(w, model)
+        if os.path.isfile(jp):
+            zf.write(jp, stem + ".json"); meta["config"] = stem + ".json"
+        if os.path.isfile(dp):
+            rel = "diffusion/" + os.path.basename(dp)
+            zf.write(dp, rel); meta["diffusion"] = rel
+        if os.path.isfile(yp):
+            rel = "configs/" + os.path.basename(yp)
+            zf.write(yp, rel); meta["diff_config"] = rel
+        _zip_write_text(zf, "metadata.json", json.dumps(meta, ensure_ascii=False, indent=2))
+    return {"ok": True, "message": f"已导出模型包：{out_zip}", "path": out_zip}
+
+def svc_delete(a):
+    model = a.get("model", "")
+    if not model or not model.lower().endswith(".pth"):
+        raise RuntimeError("无效的 SVC 模型")
+    w = os.path.join(SVC_MODELS, model)
+    stem = os.path.splitext(model)[0]
+    jp = os.path.join(SVC_MODELS, stem + ".json")
+    if not os.path.isfile(w) and not os.path.isfile(jp):
+        raise RuntimeError(f"模型不存在：{model}")
+    trash_file(w)
+    trash_file(jp)
+    return {"ok": True, "message": f"已删除 SVC 模型：{model}（文件已移到废纸篓）"}
+
+
+def diff_export(a):
+    model = a.get("model", "")
+    dest = a.get("dest", "")
+    if not model or not dest:
+        raise RuntimeError("缺少扩散模型或导出目录")
+    p = os.path.join(SVC_DIFF, model)
+    if not os.path.isfile(p):
+        raise RuntimeError(f"找不到扩散模型：{model}")
+    stem = os.path.splitext(model)[0]
+    yp = os.path.join(SVC_MODELS, stem + ".yaml")
+    os.makedirs(dest, exist_ok=True)
+    out_zip = unique_path(dest, stem + "_diffusion.zip")
+    meta = {"engine": "diff", "name": model, "weight": model, "config": ""}
+    with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_STORED) as zf:
+        zf.write(p, model)
+        if os.path.isfile(yp):
+            zf.write(yp, stem + ".yaml"); meta["config"] = stem + ".yaml"
+        _zip_write_text(zf, "metadata.json", json.dumps(meta, ensure_ascii=False, indent=2))
+    return {"ok": True, "message": f"已导出模型包：{out_zip}", "path": out_zip}
+
+def diff_delete(a):
+    model = a.get("model", "")
+    if not model or not model.lower().endswith(".pt"):
+        raise RuntimeError("无效的扩散模型")
+    p = os.path.join(SVC_DIFF, model)
+    stem = os.path.splitext(model)[0]
+    yp = os.path.join(SVC_MODELS, stem + ".yaml")
+    if not os.path.isfile(p) and not os.path.isfile(yp):
+        raise RuntimeError(f"扩散模型不存在：{model}")
+    trash_file(p)
+    trash_file(yp)
+    return {"ok": True, "message": f"已删除扩散模型：{model}（文件已移到废纸篓）"}
+
+
+def _safe_extract_zip(zf, dest):
+    for info in zf.infolist():
+        name = info.filename.replace("\\", "/")
+        if not name or name.startswith("/") or any(part == ".." for part in name.split("/")):
+            raise RuntimeError("模型包内包含非法路径")
+        target = os.path.join(dest, name)
+        if info.is_dir():
+            os.makedirs(target, exist_ok=True)
+        else:
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            with zf.open(info) as src, open(target, "wb") as dst:
+                shutil.copyfileobj(src, dst)
+
+
+def zip_import(a):
+    zpath = a.get("path", "")
+    if not zpath or not os.path.isfile(zpath):
+        raise RuntimeError("请选择模型包（.zip）")
+    overwrite = bool(a.get("overwrite"))
+    tmp = tempfile.mkdtemp(prefix="skyms_import_")
+    try:
+        try:
+            with zipfile.ZipFile(zpath) as zf:
+                _safe_extract_zip(zf, tmp)
+        except zipfile.BadZipFile:
+            raise RuntimeError("不是有效的 zip 模型包")
+        meta = {}
+        mp = os.path.join(tmp, "metadata.json")
+        if os.path.isfile(mp):
+            try:
+                meta = json.load(open(mp, encoding="utf-8"))
+            except Exception:
+                meta = {}
+        files = []
+        for root, _, fs in os.walk(tmp):
+            for fn in fs:
+                rel = os.path.relpath(os.path.join(root, fn), tmp).replace("\\", "/")
+                if rel != "metadata.json":
+                    files.append(rel)
+        engine = str(a.get("engine") or meta.get("engine") or "")
+        exts = {os.path.splitext(f)[1].lower() for f in files}
+        if not engine:
+            if ".ckpt" in exts or ".chpt" in exts:
+                engine = "msst"
+            elif ".pth" in exts:
+                engine = "svc"
+            elif ".pt" in exts:
+                engine = "diff"
+        def find_ext(*e):
+            return [os.path.join(tmp, f) for f in files if os.path.splitext(f)[1].lower() in e]
+        def meta_path(key):
+            v = str(meta.get(key) or "")
+            if not v:
+                return ""
+            p = os.path.join(tmp, v)
+            return p if os.path.isfile(p) else ""
+
+        if engine == "msst":
+            wabs = meta_path("weight")
+            if not wabs:
+                cand = find_ext(".ckpt", ".chpt")
+                if not cand:
+                    raise RuntimeError("模型包中找不到 MSST 权重（.ckpt/.chpt）")
+                wabs = cand[0]
+            cfgs = [p for p in (meta_path(r) for r in (meta.get("config_paths") or [])) if p]
+            if not cfgs:
+                cfgs = sorted(find_ext(".yaml", ".yml"))
+            if not cfgs:
+                raise RuntimeError("模型包中找不到 MSST 配置文件（.yaml）")
+            payload = {
+                "weight": wabs, "config": cfgs[0], "fast_config": cfgs[1] if len(cfgs) > 1 else "",
+                "category": meta.get("category", "vocal"),
+                "type": meta.get("type", "mel_band_roformer"),
+                "main_track": str(meta.get("main_track", "vocals")),
+                "description": meta.get("description", ""),
+                "overwrite": overwrite,
+            }
+            if a.get("name"):
+                payload["name"] = a["name"]
+            res = msst_import(payload)
+            res["message"] = "已从模型包导入 " + res.get("message", "")
+            return res
+
+        if engine == "svc":
+            wabs = meta_path("weight")
+            if not wabs:
+                cand = find_ext(".pth")
+                if not cand:
+                    raise RuntimeError("模型包中找不到 SVC 权重（.pth）")
+                wabs = cand[0]
+            jwt = meta_path("config")
+            if not jwt:
+                cand = find_ext(".json")
+                if not cand:
+                    raise RuntimeError("模型包中找不到 SVC 配置（.json）")
+                jwt = cand[0]
+            payload = {"weight": wabs, "config": jwt, "overwrite": overwrite}
+            dp = meta_path("diffusion")
+            if not dp:
+                cand = find_ext(".pt")
+                if cand:
+                    dp = cand[0]
+            if dp:
+                payload["diffusion"] = dp
+            yp = meta_path("diff_config")
+            if not yp:
+                cand = find_ext(".yaml", ".yml")
+                if cand:
+                    yp = cand[0]
+            if yp:
+                payload["diff_config"] = yp
+            if a.get("name"):
+                payload["name"] = a["name"]
+            res = svc_import(payload)
+            res["message"] = "已从模型包导入 " + res.get("message", "")
+            return res
+
+        if engine == "diff":
+            wabs = meta_path("weight")
+            if not wabs:
+                cand = find_ext(".pt")
+                if not cand:
+                    raise RuntimeError("模型包中找不到扩散模型权重（.pt）")
+                wabs = cand[0]
+            yabs = meta_path("config")
+            if not yabs:
+                cand = find_ext(".yaml", ".yml")
+                if cand:
+                    yabs = cand[0]
+            name = (a.get("name") or os.path.basename(wabs)).strip()
+            if not name.lower().endswith(".pt"):
+                name += ".pt"
+            if "/" in name or "\\" in name:
+                raise RuntimeError("模型文件名不能包含路径分隔符")
+            stem = os.path.splitext(name)[0]
+            dst = os.path.join(SVC_DIFF, name)
+            if os.path.exists(dst) and not overwrite:
+                raise RuntimeError(f"扩散模型已存在：{name}。如需替换请勾选“覆盖已有文件”")
+            os.makedirs(SVC_DIFF, exist_ok=True)
+            shutil.copy2(wabs, dst)
+            if yabs:
+                os.makedirs(SVC_MODELS, exist_ok=True)
+                shutil.copy2(yabs, os.path.join(SVC_MODELS, stem + ".yaml"))
+            return {"ok": True, "message": f"已从模型包导入扩散模型：{name}"}
+        raise RuntimeError("无法识别模型包类型")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def main():
+    if len(sys.argv) < 2:
+        print("usage: model_manager.py list|msst_import|msst_export|msst_delete|svc_import|svc_export|svc_delete|diff_export|diff_delete <json>", file=sys.stderr)
+        sys.exit(2)
+    cmd = sys.argv[1]
+    raw = sys.argv[2] if len(sys.argv) > 2 else "{}"
+    o = json.loads(raw) if raw.strip().startswith("{") else {}
+    try:
+        if cmd == "list":
+            res = list_all()
+        elif cmd == "msst_import":
+            res = msst_import(o)
+        elif cmd == "msst_export":
+            res = msst_export(o)
+        elif cmd == "msst_delete":
+            res = msst_delete(o)
+        elif cmd == "msst_remote_list":
+            res = msst_remote_list(o)
+        elif cmd == "msst_download":
+            res = msst_download(o)
+        elif cmd == "pymss_download":
+            res = pymss_download(o)
+        elif cmd == "pymss_delete":
+            res = pymss_delete(o)
+        elif cmd == "svc_hub_list":
+            res = svc_hub_list(o)
+        elif cmd == "svc_hub_download":
+            res = svc_hub_download(o)
+        elif cmd == "svc_pretrain_list":
+            res = svc_pretrain_list(o)
+        elif cmd == "svc_pretrain_download":
+            res = svc_pretrain_download(o)
+        elif cmd == "svc_train_pretrain_list":
+            res = svc_train_pretrain_list(o)
+        elif cmd == "svc_train_pretrain_download":
+            res = svc_train_pretrain_download(o)
+        elif cmd == "svc_import":
+            res = svc_import(o)
+        elif cmd == "svc_export":
+            res = svc_export(o)
+        elif cmd == "svc_delete":
+            res = svc_delete(o)
+        elif cmd == "diff_export":
+            res = diff_export(o)
+        elif cmd == "diff_delete":
+            res = diff_delete(o)
+        elif cmd == "zip_import":
+            res = zip_import(o)
+        else:
+            raise RuntimeError("未知命令: " + cmd)
+        print("@@JSON@@" + json.dumps(res, ensure_ascii=False), flush=True)
+    except Exception as e:
+        print("@@JSON@@" + json.dumps({"ok": False, "error": str(e)}, ensure_ascii=False), flush=True)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

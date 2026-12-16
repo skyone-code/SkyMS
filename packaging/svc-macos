@@ -1,0 +1,63 @@
+#!/bin/sh
+# Sky MS · so-vits-svc 启动包装器
+# 使用系统 Python 3.13 + 系统 PyTorch 栈 + 用户目录依赖
+DIR="$(cd "$(dirname "$0")" && pwd -P)" || exit 1
+WS="${SKYMS_WORKSPACE:-${MSST_SVC_WORKSPACE:-$HOME/SkyMS}}"
+RUNTIME="$WS/resources/runtime"
+SVCDIR="$DIR/engines/svc"
+
+find_python13() {
+  for p in "${SKYMS_PYTHON:-${MSST_SVC_PYTHON:-}}" \
+           "/Library/Frameworks/Python.framework/Versions/3.13/bin/python3.13" \
+           "/usr/local/bin/python3.13" \
+           "/opt/homebrew/bin/python3.13" \
+           "$(command -v python3.13 2>/dev/null)"; do
+    [ -n "$p" ] && [ -x "$p" ] || continue
+    if "$p" -c 'import sys; raise SystemExit(0 if sys.version_info[:2] == (3, 13) else 1)' >/dev/null 2>&1; then
+      echo "$p"
+      return 0
+    fi
+  done
+  return 1
+}
+
+PY="$(find_python13)" || {
+  echo "错误：未找到系统 Python 3.13（只支持 3.13.x，不支持其他版本）。" >&2
+  exit 78
+}
+
+if [ -n "${SKYMS_PYTORCH_HOME:-${MSST_PYTORCH_HOME:-}}" ]; then
+  PT="${SKYMS_PYTORCH_HOME:-${MSST_PYTORCH_HOME:-}}"
+elif [ -f "/Library/SkyOneCode/pytorch-sm75/env.sh" ]; then
+  PT="/Library/SkyOneCode/pytorch-sm75"
+else
+  PT="$HOME/msst-test/Hackintosh-cuda-pytorch-v2.8.0-sm75"
+fi
+if [ ! -f "$PT/env.sh" ]; then
+  echo "错误：未找到系统 PyTorch 环境：$PT/env.sh" >&2
+  exit 79
+fi
+. "$PT/env.sh"
+
+SVC_SITE="$RUNTIME/svc-venv/lib/python3.13/site-packages"
+MSST_SITE="$RUNTIME/msst-venv/lib/python3.13/site-packages"
+if [ ! -d "$SVC_SITE" ]; then
+  echo "错误：SVC 依赖目录不存在：$SVC_SITE" >&2
+  exit 80
+fi
+
+export PYTHONPATH="$PYTHONPATH:$SVC_SITE:$SVCDIR/_macos_compat:$SVCDIR:$MSST_SITE"
+export PYTHONUNBUFFERED=1
+export PYTORCH_SKIP_CUDNN_COMPATIBILITY_CHECK=1
+if [ -f "$SVC_SITE/certifi/cacert.pem" ]; then
+  export SSL_CERT_FILE="$SVC_SITE/certifi/cacert.pem"
+fi
+cd "$SVCDIR" || exit 1
+NEED_TORCH=1
+case "$1" in
+  */model_manager.py|model_manager.py) NEED_TORCH=0 ;;
+  */svc_bridge.py|svc_bridge.py)
+    if [ "${2:-}" = "tool" ] && printf '%s' "${3:-}" | grep -q '"list_files"'; then NEED_TORCH=0; fi ;;
+esac
+if [ "$NEED_TORCH" = "0" ]; then export SKYMS_NO_TORCH_BOOT=1; fi
+exec "$PY" "$@"

@@ -1,0 +1,42 @@
+#!/bin/bash
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+APP="$ROOT/dist/Sky MS.app"
+W="${SKYMS_WORKSPACE:-$HOME/SkyMS}"
+
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp "$ROOT/packaging/Info.plist" "$APP/Contents/Info.plist"
+
+mkdir -p "$APP/Contents/Resources/app-src" "$APP/Contents/Resources/engines"
+rsync -rt --exclude='__pycache__' --exclude='.DS_Store' --exclude='*.pyc' "$ROOT/app-src/" "$APP/Contents/Resources/app-src/"
+rsync -rt --no-links --exclude='__pycache__' --exclude='.DS_Store' --exclude='*.pyc' "$ROOT/engines/msst/" "$APP/Contents/Resources/engines/msst/"
+rsync -rt --no-links --exclude='__pycache__' --exclude='.DS_Store' --exclude='*.pyc' "$ROOT/engines/svc/" "$APP/Contents/Resources/engines/svc/"
+
+cp "$ROOT/packaging/svc-macos" "$ROOT/packaging/SkyMS-Python" "$ROOT/packaging/启动 Sky MS.command" "$APP/Contents/Resources/"
+chmod +x "$APP/Contents/Resources/svc-macos" "$APP/Contents/Resources/SkyMS-Python" "$APP/Contents/Resources/启动 Sky MS.command"
+cp "$ROOT"/packaging/assets/* "$APP/Contents/Resources/"
+
+# 工作区目录与引擎软链接（首次构建运行时自动准备）
+mkdir -p "$W"/{archive,input/separation,input/conversion,output/separation,output/conversion,resources/models,resources/runtime}
+mkdir -p "$W"/resources/models/{MSST,SVC,PyMSS} "$W"/resources/models/SVC/{models,pretrain,pre_trained_model} "$W"/resources/models/MSST/pretrain
+mkdir -p "$W"/input/conversion/{raw,dataset_raw,pipeline,sources} "$W"/output/conversion/{_infer_stage,pipeline,training/dataset,training/filelists,logs,release_packs}
+mkdir -p "$APP/Contents/Resources/engines/msst" "$APP/Contents/Resources/engines/svc"
+ln -sfn "$W/resources/models/MSST/pretrain" "$APP/Contents/Resources/engines/msst/pretrain"
+for n in models pretrain pre_trained_model; do ln -sfn "$W/resources/models/SVC/$n" "$APP/Contents/Resources/engines/svc/$n"; done
+ln -sfn "$W/input/conversion/raw" "$APP/Contents/Resources/engines/svc/raw"
+ln -sfn "$W/input/conversion/dataset_raw" "$APP/Contents/Resources/engines/svc/dataset_raw"
+ln -sfn "$W/output/conversion/_infer_stage" "$APP/Contents/Resources/engines/svc/results"
+ln -sfn "$W/output/conversion/training/dataset" "$APP/Contents/Resources/engines/svc/dataset"
+ln -sfn "$W/output/conversion/training/filelists" "$APP/Contents/Resources/engines/svc/filelists"
+ln -sfn "$W/output/conversion/logs" "$APP/Contents/Resources/engines/svc/logs"
+ln -sfn "$W/output/conversion/release_packs" "$APP/Contents/Resources/engines/svc/release_packs"
+ln -sfn "$W/resources/runtime/svc-venv" "$APP/Contents/Resources/engines/svc/.venv"
+mkdir -p "$APP/Contents/Resources/.runtime"
+ln -sfn "$W/resources/runtime/msst-venv" "$APP/Contents/Resources/.runtime/venv"
+
+cd "$APP/Contents/Resources/app-src"
+xcrun swiftc -O -parse-as-library -framework SwiftUI -framework AppKit -framework UniformTypeIdentifiers -framework AVFoundation \
+  -target x86_64-apple-macos26.0 *.swift -o "$APP/Contents/MacOS/SkyMS"
+codesign --force --deep --sign - "$APP"
+echo "Built: $APP"

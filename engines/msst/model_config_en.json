@@ -1,0 +1,56 @@
+{
+  "config_paths": {
+    "aspiration_mel_band_roformer_sdr_18.9845.ckpt": [
+      "configs/config_aspiration_mel_band_roformer.yaml",
+      "configs/config_aspiration_mel_band_roformer-fast.yaml"
+    ],
+    "bleed_suppressor_v1.ckpt": [
+      "configs/config_bleed_suppressor_v1.yaml",
+      "configs/config_bleed_suppressor_v1-fast.yaml"
+    ],
+    "dereverb_mel_band_roformer_mono_anvuew_sdr_20.4029.ckpt": [
+      "configs/dereverb_mel_band_roformer_anvuew.yaml",
+      "configs/dereverb_mel_band_roformer_anvuew-fast.yaml"
+    ],
+    "mel_band_roformer_karaoke_becruily.ckpt": [
+      "configs/config_karaoke_becruily.yaml",
+      "configs/config_karaoke_becruily-fast.yaml"
+    ],
+    "mel_band_roformer_vocals_becruily.ckpt": [
+      "configs/config_vocals_becruily.yaml",
+      "configs/config_vocals_becruily-fast.yaml"
+    ]
+  },
+  "inference_env": "/Users/skyone/Desktop/Sky MS.app/Contents/Resources/SkyMS-Python",
+  "kara_models": {
+    "None": "Disable harmony separation",
+    "mel_band_roformer_karaoke_becruily.ckpt": "Aggressive, better at separating harmonies, fuller sound"
+  },
+  "main_tracks": {
+    "aspiration_mel_band_roformer_sdr_18.9845.ckpt": "other",
+    "bleed_suppressor_v1.ckpt": "instrumental",
+    "dereverb_mel_band_roformer_mono_anvuew_sdr_20.4029.ckpt": "noreverb",
+    "mel_band_roformer_karaoke_becruily.ckpt": "Vocals",
+    "mel_band_roformer_vocals_becruily.ckpt": "vocals"
+  },
+  "model_types": {
+    "aspiration_mel_band_roformer_sdr_18.9845.ckpt": "mel_band_roformer",
+    "bleed_suppressor_v1.ckpt": "mel_band_roformer",
+    "dereverb_mel_band_roformer_mono_anvuew_sdr_20.4029.ckpt": "mel_band_roformer",
+    "mel_band_roformer_karaoke_becruily.ckpt": "mel_band_roformer",
+    "mel_band_roformer_vocals_becruily.ckpt": "mel_band_roformer"
+  },
+  "other_models": {
+    "None": "Disable other modules",
+    "aspiration_mel_band_roformer_sdr_18.9845.ckpt": "[Breath] Separates breath sounds",
+    "bleed_suppressor_v1.ckpt": "[Denoise] Suppresses leakage for fullness models"
+  },
+  "reverb_models": {
+    "None": "Disable reverb/harmony separation",
+    "dereverb_mel_band_roformer_mono_anvuew_sdr_20.4029.ckpt": "[Rec] Highest SDR mono reverb removal, poor for harmonies"
+  },
+  "vocal_models": {
+    "None": "Disable vocal separation",
+    "mel_band_roformer_vocals_becruily.ckpt": "Vocal specialist using fullness metric (more detail but more noise)"
+  }
+}

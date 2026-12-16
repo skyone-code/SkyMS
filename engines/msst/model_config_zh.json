@@ -1,0 +1,56 @@
+{
+  "config_paths": {
+    "aspiration_mel_band_roformer_sdr_18.9845.ckpt": [
+      "configs/config_aspiration_mel_band_roformer.yaml",
+      "configs/config_aspiration_mel_band_roformer-fast.yaml"
+    ],
+    "bleed_suppressor_v1.ckpt": [
+      "configs/config_bleed_suppressor_v1.yaml",
+      "configs/config_bleed_suppressor_v1-fast.yaml"
+    ],
+    "dereverb_mel_band_roformer_mono_anvuew_sdr_20.4029.ckpt": [
+      "configs/dereverb_mel_band_roformer_anvuew.yaml",
+      "configs/dereverb_mel_band_roformer_anvuew-fast.yaml"
+    ],
+    "mel_band_roformer_karaoke_becruily.ckpt": [
+      "configs/config_karaoke_becruily.yaml",
+      "configs/config_karaoke_becruily-fast.yaml"
+    ],
+    "mel_band_roformer_vocals_becruily.ckpt": [
+      "configs/config_vocals_becruily.yaml",
+      "configs/config_vocals_becruily-fast.yaml"
+    ]
+  },
+  "inference_env": "/Users/skyone/Desktop/Sky MS.app/Contents/Resources/SkyMS-Python",
+  "kara_models": {
+    "None": "禁用和声分离模块",
+    "mel_band_roformer_karaoke_becruily.ckpt": "激进，能更好的区分和声和主唱，听起来更饱满，在一些歌里比Aufr33的模型表现更好，不过和其他模型一样依然不是特别能处理极端情况。"
+  },
+  "main_tracks": {
+    "aspiration_mel_band_roformer_sdr_18.9845.ckpt": "other",
+    "bleed_suppressor_v1.ckpt": "instrumental",
+    "dereverb_mel_band_roformer_mono_anvuew_sdr_20.4029.ckpt": "noreverb",
+    "mel_band_roformer_karaoke_becruily.ckpt": "Vocals",
+    "mel_band_roformer_vocals_becruily.ckpt": "vocals"
+  },
+  "model_types": {
+    "aspiration_mel_band_roformer_sdr_18.9845.ckpt": "mel_band_roformer",
+    "bleed_suppressor_v1.ckpt": "mel_band_roformer",
+    "dereverb_mel_band_roformer_mono_anvuew_sdr_20.4029.ckpt": "mel_band_roformer",
+    "mel_band_roformer_karaoke_becruily.ckpt": "mel_band_roformer",
+    "mel_band_roformer_vocals_becruily.ckpt": "mel_band_roformer"
+  },
+  "other_models": {
+    "None": "禁用其他模块",
+    "aspiration_mel_band_roformer_sdr_18.9845.ckpt": "【气声】用于分离各种气口的气声，例如说吸气声",
+    "bleed_suppressor_v1.ckpt": "【降噪】一般用于配合fullness模型使用，抑制泄露，如果你认为噪音太多可以试试同时启用这个模型，标Bleed的是噪音。"
+  },
+  "reverb_models": {
+    "None": "禁用混响和声分离模块",
+    "dereverb_mel_band_roformer_mono_anvuew_sdr_20.4029.ckpt": "【推荐】可以去除单声道混响，且目前SDR最高的模型，但基本无法去除和声。"
+  },
+  "vocal_models": {
+    "None": "禁用人声分离模块",
+    "mel_band_roformer_vocals_becruily.ckpt": "使用fullness指标的专精人声分离模型，保留更多细节，效果非常好。（fullness更注重声音的饱满细节，但会引入更多噪音）"
+  }
+}

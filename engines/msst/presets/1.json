@@ -1,0 +1,10 @@
+{
+    "vocal_model_name": "mel_band_roformer_vocals_becruily.ckpt",
+    "kara_model_name": "mel_band_roformer_karaoke_becruily.ckpt",
+    "reverb_model_name": "dereverb_mel_band_roformer_mono_anvuew_sdr_20.4029.ckpt",
+    "other_model_name": false,
+    "if_fast": false,
+    "force_cpu": false,
+    "use_tta": false,
+    "preset_name": "1"
+}

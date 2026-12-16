@@ -1,0 +1,871 @@
+import SwiftUI
+import AppKit
+import UniformTypeIdentifiers
+
+let ROOT: String = {
+    let fm = FileManager.default
+    let b = Bundle.main.bundleURL
+    var candidates: [String] = [
+        b.deletingLastPathComponent().path,
+        b.appendingPathComponent("Contents/Resources").path,
+        b.path,
+        fm.currentDirectoryPath
+    ]
+    let env = (ProcessInfo.processInfo.environment["SKYMS_ROOT"] ?? ProcessInfo.processInfo.environment["MSST_SVC_ROOT"])
+    if let e = env, !e.isEmpty { candidates.insert(e, at: 0) }
+    for c in candidates {
+        if fm.fileExists(atPath: c + "/engines/msst") && fm.fileExists(atPath: c + "/engines/svc") { return c }
+    }
+    return b.deletingLastPathComponent().path
+}()
+
+/// 用户目录下的统一数据目录：输入 / 输出 / 音源下载按 MSST、SVC 分开存放
+let WORKSPACE = NSHomeDirectory() + "/SkyMS"
+let MSST_INPUT_DIR = WORKSPACE + "/input/separation"
+let MSST_OUTPUT_DIR = WORKSPACE + "/output/separation"
+let MSST_ARCHIVE_DIR = WORKSPACE + "/archive"
+let MSST_PYMSS_OUTPUT_DIR = WORKSPACE + "/output/separation/pymss"
+let SVC_INPUT_DIR = WORKSPACE + "/input/conversion"
+let SVC_OUTPUT_DIR = WORKSPACE + "/output/conversion"
+let SVC_DATASET_DIR = WORKSPACE + "/input/conversion/dataset_raw"
+let PIPELINE_INPUT_DIR = WORKSPACE + "/input/conversion/pipeline"
+let PIPELINE_OUTPUT_DIR = WORKSPACE + "/output/conversion/pipeline"
+let SOURCE_DOWNLOAD_DIR = WORKSPACE + "/input/conversion/sources/5sing"
+
+func ensureWorkspace() {
+    let fm = FileManager.default
+    for d in [MSST_INPUT_DIR, MSST_OUTPUT_DIR, MSST_ARCHIVE_DIR, MSST_PYMSS_OUTPUT_DIR,
+              SVC_INPUT_DIR, SVC_OUTPUT_DIR, SVC_DATASET_DIR,
+              PIPELINE_INPUT_DIR, PIPELINE_OUTPUT_DIR, SOURCE_DOWNLOAD_DIR,
+              WORKSPACE + "/input/conversion/sources",
+              WORKSPACE + "/resources/models", WORKSPACE + "/resources/runtime"] {
+        try? fm.createDirectory(atPath: d, withIntermediateDirectories: true)
+    }
+}
+
+/// 旧版 ~/SkyMS/{MSST,SVC,Pipeline,sources,models,runtime} 路径迁移到新目录结构。
+func migrateLegacyUserDefaults() {
+    let ud = UserDefaults.standard
+    let map: [(String, String)] = [
+        ("/SkyMS/MSST/output", "/SkyMS/output/separation"),
+        ("/SkyMS/MSST/input", "/SkyMS/input/separation"),
+        ("/SkyMS/SVC/output", "/SkyMS/output/conversion"),
+        ("/SkyMS/SVC/input", "/SkyMS/input/conversion"),
+        ("/SkyMS/Pipeline/output", "/SkyMS/output/conversion/pipeline"),
+        ("/SkyMS/Pipeline/input", "/SkyMS/input/conversion/pipeline"),
+        ("/SkyMS/sources", "/SkyMS/input/conversion/sources"),
+        ("/SkyMS/models", "/SkyMS/resources/models"),
+        ("/SkyMS/runtime", "/SkyMS/resources/runtime"),
+        ("/SkyMS/msst/input", "/SkyMS/input/separation")
+    ]
+    for key in ud.dictionaryRepresentation().keys {
+        guard let s = ud.string(forKey: key) else { continue }
+        var t = s
+        for (old, new) in map where t.contains(old) { t = t.replacingOccurrences(of: old, with: new) }
+        if t != s { ud.set(t, forKey: key) }
+    }
+}
+
+final class Backend: ObservableObject {
+    @Published var log = ""
+    @Published var running = false
+    @Published var progress: Double = 0
+    @Published var progressLabel: String = ""
+    @Published var lastObj: Any?
+    var lastJSON: [String: Any] { lastObj as? [String: Any] ?? [:] }
+    private var process: Process?
+    private var stageBase: Double = 0
+    private var stageEnd: Double = 100
+
+    private func descendantPIDs(of root: Int32) -> [Int32] {
+        let t = Process()
+        t.executableURL = URL(fileURLWithPath: "/bin/ps")
+        t.arguments = ["-axo", "pid=,ppid="]
+        let pipe = Pipe(); t.standardOutput = pipe
+        do { try t.run() } catch { return [] }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        t.waitUntilExit()
+        let text = String(data: data, encoding: .utf8) ?? ""
+        var children: [Int32: [Int32]] = [:]
+        for line in text.split(separator: "\n") {
+            let cols = line.split(whereSeparator: { $0 == " " || $0 == "\t" })
+            if cols.count >= 2, let pid = Int32(cols[0]), let ppid = Int32(cols[1]) {
+                children[ppid, default: []].append(pid)
+            }
+        }
+        var out: [Int32] = []
+        var stack = children[root] ?? []
+        while let cur = stack.popLast() {
+            out.append(cur)
+            stack.append(contentsOf: children[cur] ?? [])
+        }
+        return out
+    }
+
+    func stop() {
+        guard let p = process, p.isRunning else { return }
+        log += "正在终止任务…\n"
+        let pid = p.processIdentifier
+        let descendants = descendantPIDs(of: pid)
+        for c in descendants.reversed() { kill(c, SIGTERM) }
+        p.terminate()
+        DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
+            for c in descendants where kill(c, 0) == 0 { kill(c, SIGKILL) }
+            if p.isRunning { kill(pid, SIGKILL) }
+        }
+    }
+
+    func run(_ executable: String, _ args: [String], onFinish: ((Int32) -> Void)? = nil) {
+        if running { return }
+        running = true; log = ""; lastObj = nil; progress = 0; progressLabel = "准备中…"; stageBase = 0; stageEnd = 100
+        let p = Process()
+        self.process = p
+        let exe = executable.hasPrefix("/") ? executable : ROOT + "/" + executable
+        p.executableURL = URL(fileURLWithPath: exe)
+        p.arguments = args
+        p.currentDirectoryURL = URL(fileURLWithPath: ROOT)
+        let pipe = Pipe(); p.standardOutput = pipe; p.standardError = pipe
+        var env = ProcessInfo.processInfo.environment
+        env["PYTHONUNBUFFERED"] = "1"; env["PYTORCH_SKIP_CUDNN_COMPATIBILITY_CHECK"] = "1"
+        p.environment = env
+        DispatchQueue.global().async {
+            do { try p.run() } catch {
+                DispatchQueue.main.async {
+                    if self.process === p { self.process = nil }
+                    self.log += "启动失败: \(error)\n"
+                    self.running = false
+                    onFinish?(-1)
+                }
+                return
+            }
+            let h = pipe.fileHandleForReading
+            var buf = Data()
+            while true {
+                let d = h.availableData
+                if d.isEmpty { break }
+                buf.append(d)
+                while let nl = buf.firstIndex(where: { $0 == 10 || $0 == 13 }) {
+                    let ld = buf.subdata(in: 0..<nl); buf.removeSubrange(0...nl)
+                    let line = String(data: ld, encoding: .utf8) ?? ""
+                    DispatchQueue.main.async { self.consume(line) }
+                }
+            }
+            if !buf.isEmpty, let line = String(data: buf, encoding: .utf8) { DispatchQueue.main.async { self.consume(line) } }
+            p.waitUntilExit()
+            let code = p.terminationStatus
+            DispatchQueue.main.async {
+                if self.process === p { self.process = nil }
+                self.running = false
+                onFinish?(code)
+            }
+        }
+    }
+    private func consume(_ line: String) {
+        if line.hasPrefix("@@RANGE@@") {
+            let parts = String(line.dropFirst(9)).split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false)
+            if parts.count >= 2, let b = Double(parts[0]), let e = Double(parts[1]) {
+                stageBase = b; stageEnd = e
+                if parts.count > 2 { progressLabel = String(parts[2]) }
+            }
+            return
+        }
+        if line.contains("Processing audio chunks:") {
+            if let pi = line.firstIndex(of: "%") {
+                let prefix = line[..<pi]
+                let digits = prefix.reversed().prefix { $0.isNumber }.reversed()
+                if let pct = Double(String(digits)) {
+                    progress = (stageBase + (stageEnd - stageBase) * pct / 100.0) / 100.0
+                    return
+                }
+            }
+        }
+        if line.hasPrefix("@@PROGRESS@@") {
+            let payload = String(line.dropFirst(12))
+            let parts = payload.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false)
+            if let first = parts.first, let v = Double(first) {
+                progress = min(1, max(0, v / 100.0))
+                if parts.count > 1 { progressLabel = String(parts[1]) }
+            }
+            return
+        }
+        if line.hasPrefix("@@JSON@@") {
+            let s = String(line.dropFirst(8))
+            if let d = s.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) { lastObj = o }
+            return
+        }
+        log += line + "\n"
+        if log.count > 250000 { log = String(log.suffix(180000)) }
+    }
+}
+
+func pickFolder(startDir: String? = nil) -> String? {
+    let p = NSOpenPanel(); p.canChooseFiles = false; p.canChooseDirectories = true; p.allowsMultipleSelection = false
+    if let d = startDir {
+        try? FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true)
+        p.directoryURL = URL(fileURLWithPath: d)
+    }
+    return p.runModal() == .OK ? p.url?.path : nil
+}
+func pickFile(types: [String] = [], startDir: String? = nil) -> String? {
+    let p = NSOpenPanel(); p.canChooseFiles = true; p.canChooseDirectories = false; p.allowsMultipleSelection = false
+    if !types.isEmpty { p.allowedContentTypes = types.compactMap { UTType(filenameExtension: $0) } }
+    if let d = startDir { p.directoryURL = URL(fileURLWithPath: d) }
+    return p.runModal() == .OK ? p.url?.path : nil
+}
+func pickFiles(types: [String] = [], startDir: String? = nil) -> [String] {
+    let p = NSOpenPanel(); p.canChooseFiles = true; p.canChooseDirectories = false; p.allowsMultipleSelection = true
+    if !types.isEmpty { p.allowedContentTypes = types.compactMap { UTType(filenameExtension: $0) } }
+    if let d = startDir { p.directoryURL = URL(fileURLWithPath: d) }
+    return p.runModal() == .OK ? p.urls.map { $0.path } : []
+}
+func pickSave(name: String = "") -> String? {
+    let p = NSSavePanel(); if !name.isEmpty { p.nameFieldStringValue = name }
+    return p.runModal() == .OK ? p.url?.path : nil
+}
+
+struct LogPanel: View {
+    @EnvironmentObject var backend: Backend
+    var body: some View {
+        VStack(alignment: .leading) {
+            HStack {
+                Text(backend.running ? "运行中…" : "日志").font(.caption).foregroundColor(.secondary)
+                Spacer()
+                Button("清空") { backend.log = "" }.buttonStyle(.link).font(.caption)
+            }
+            ScrollView {
+                Text(backend.log.isEmpty ? " " : backend.log)
+                    .font(.system(size: 11, design: .monospaced))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+            }
+            .background(Color(nsColor: .textBackgroundColor))
+            .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.gray.opacity(0.3)))
+        }
+    }
+}
+
+struct OpenPathButton: View {
+    var path: String
+    var title: String = "打开位置"
+    var body: some View {
+        Button(title) {
+            let u = URL(fileURLWithPath: path)
+            if FileManager.default.fileExists(atPath: path) {
+                NSWorkspace.shared.activateFileViewerSelecting([u])
+            }
+        }
+    }
+}
+
+final class AppState: ObservableObject {
+    @Published var tab: Int = Int((ProcessInfo.processInfo.environment["SKYMS_TAB"] ?? ProcessInfo.processInfo.environment["MSST_SVC_TAB"]) ?? "0") ?? 0
+    @Published var pendingMSSTInput: String = ""
+    @Published var pendingPyMSSInput: String = ""
+    @Published var pendingPipelineInput: String = ""
+}
+
+final class PythonRuntime: ObservableObject {
+    enum Phase {
+        case checking
+        case ready(String)
+        case missing
+        case installing(String)
+        case failed(String)
+    }
+    @Published var phase: Phase = .checking
+    @Published var needsInstall = false
+    private var installing = false
+
+    static func pythonCandidates() -> [String] {
+        var out: [String] = []
+        if let env = (ProcessInfo.processInfo.environment["SKYMS_PYTHON"] ?? ProcessInfo.processInfo.environment["MSST_SVC_PYTHON"]), !env.isEmpty { out.append(env) }
+        out += [
+            "/Library/Frameworks/Python.framework/Versions/3.13/bin/python3.13",
+            "/usr/local/bin/python3.13",
+            "/opt/homebrew/bin/python3.13"
+        ]
+        let which = Process()
+        which.executableURL = URL(fileURLWithPath: "/usr/bin/which")
+        which.arguments = ["python3.13"]
+        let pipe = Pipe(); which.standardOutput = pipe
+        if (try? which.run()) != nil {
+            which.waitUntilExit()
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            if let p = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines), !p.isEmpty {
+                out.append(p)
+            }
+        }
+        return out
+    }
+
+    static func isPython313(_ path: String) -> Bool {
+        guard FileManager.default.isExecutableFile(atPath: path) else { return false }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: path)
+        p.arguments = ["-c", "import sys; raise SystemExit(0 if sys.version_info[:2] == (3, 13) else 1)"]
+        p.standardOutput = Pipe(); p.standardError = Pipe()
+        do { try p.run() } catch { return false }
+        p.waitUntilExit()
+        return p.terminationStatus == 0
+    }
+
+    static func findPython313() -> String? {
+        var seen = Set<String>()
+        for p in pythonCandidates() where !seen.contains(p) {
+            seen.insert(p)
+            if isPython313(p) { return p }
+        }
+        return nil
+    }
+
+    func check() {
+        DispatchQueue.global().async {
+            let found = Self.findPython313()
+            DispatchQueue.main.async {
+                if let p = found {
+                    self.phase = .ready(p)
+                    self.needsInstall = false
+                } else {
+                    self.phase = .missing
+                    self.needsInstall = true
+                }
+            }
+        }
+    }
+
+    private static func shellQuote(_ s: String) -> String {
+        "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
+    private static func runCommand(_ exe: String, _ args: [String]) -> (Int32, String) {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: exe)
+        p.arguments = args
+        let pipe = Pipe(); p.standardOutput = pipe; p.standardError = pipe
+        do { try p.run() } catch { return (-1, error.localizedDescription) }
+        p.waitUntilExit()
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        return (p.terminationStatus, String(data: data, encoding: .utf8) ?? "")
+    }
+
+    func install() {
+        if installing { return }
+        installing = true
+        phase = .installing("正在准备下载 Python 3.13 安装包…")
+        DispatchQueue.global().async {
+            let fm = FileManager.default
+            let downloads = NSHomeDirectory() + "/Downloads"
+            try? fm.createDirectory(atPath: downloads, withIntermediateDirectories: true)
+            let pkg = downloads + "/python-3.13.17-macos11.pkg"
+            var needDownload = true
+            if let attrs = try? fm.attributesOfItem(atPath: pkg), let size = attrs[.size] as? Int64, size > 1_000_000 {
+                needDownload = false
+            }
+            if needDownload {
+                DispatchQueue.main.async { self.phase = .installing("正在下载 Python 3.13.17 安装包…") }
+                try? fm.removeItem(atPath: pkg)
+                let url = "https://www.python.org/ftp/python/3.13.17/python-3.13.17-macos11.pkg"
+                let (rc, out) = Self.runCommand("/usr/bin/curl", ["-L", "--fail", "--retry", "3", "-o", pkg, url])
+                if rc != 0 || !fm.fileExists(atPath: pkg) {
+                    DispatchQueue.main.async {
+                        self.installing = false
+                        self.phase = .failed("下载安装包失败：" + out.trimmingCharacters(in: .whitespacesAndNewlines))
+                    }
+                    return
+                }
+            }
+            DispatchQueue.main.async { self.phase = .installing("正在安装 Python 3.13（可能需要输入管理员密码）…") }
+            let q = Self.shellQuote(pkg)
+            let escaped = q.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+            let script = "do shell script \"/usr/sbin/installer -pkg \(escaped) -target /\" with administrator privileges"
+            let (rc2, out2) = Self.runCommand("/usr/bin/osascript", ["-e", script])
+            if rc2 != 0 {
+                DispatchQueue.main.async {
+                    self.installing = false
+                    self.phase = .failed("安装 Python 3.13 失败：" + out2.trimmingCharacters(in: .whitespacesAndNewlines))
+                }
+                return
+            }
+            let found = Self.findPython313()
+            DispatchQueue.main.async {
+                self.installing = false
+                if let p = found {
+                    self.phase = .ready(p)
+                    self.needsInstall = false
+                } else {
+                    self.phase = .failed("安装完成后仍未检测到系统 Python 3.13，请确认安装路径 /Library/Frameworks/Python.framework/Versions/3.13/bin/python3.13")
+                }
+            }
+        }
+    }
+}
+
+struct PythonInstallSheet: View {
+    @ObservedObject var runtime: PythonRuntime
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.orange).font(.title2)
+                Text("需要系统 Python 3.13").font(.title3.bold())
+            }
+            Text("Sky MS 只支持系统 Python 3.13.x（不支持 3.14 或其他版本）。点击下方按钮会自动下载并安装官方 Python 3.13；安装时 macOS 可能要求输入一次管理员密码，安装完成后会自动继续。")
+                .font(.system(size: 12)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+            switch runtime.phase {
+            case .installing(let msg):
+                HStack(spacing: 8) { ProgressView().controlSize(.small); Text(msg).font(.system(size: 12)) }
+            case .failed(let msg):
+                Text(msg).font(.system(size: 12)).foregroundColor(.red).fixedSize(horizontal: false, vertical: true)
+            default:
+                EmptyView()
+            }
+            HStack {
+                Button("退出") { NSApp.terminate(nil) }
+                Spacer()
+                Button("下载并安装 Python 3.13") { runtime.install() }
+                    .buttonStyle(.borderedProminent)
+                    .disabled({ if case .installing = runtime.phase { return true }; return false }())
+            }
+        }
+        .padding(24)
+        .frame(width: 500)
+    }
+}
+
+enum SkyMSBrandAssets {
+    static let menuBarIcon: NSImage = {
+        let image = NSImage(size: NSSize(width: 22, height: 22))
+        for name in ["SkyMS-MenuBar", "SkyMS-MenuBar@2x", "SkyMS-MenuBar@3x"] {
+            guard let url = Bundle.main.url(forResource: name, withExtension: "png"),
+                  let data = try? Data(contentsOf: url),
+                  let rep = NSBitmapImageRep(data: data) else { continue }
+            rep.size = NSSize(width: 22, height: 22)
+            image.addRepresentation(rep)
+        }
+        image.isTemplate = false
+        return image
+    }()
+
+    static let sidebarLogo: NSImage? = {
+        let image = NSImage(size: NSSize(width: 146, height: 56))
+        var loaded = false
+        for name in ["SkyMS-Logo", "SkyMS-Logo@2x", "SkyMS-Logo@3x"] {
+            guard let url = Bundle.main.url(forResource: name, withExtension: "png"),
+                  let data = try? Data(contentsOf: url),
+                  let rep = NSBitmapImageRep(data: data) else { continue }
+            rep.size = NSSize(width: 146, height: 56)
+            image.addRepresentation(rep)
+            loaded = true
+        }
+        return loaded ? image : nil
+    }()
+}
+
+struct SkyMSMenuBarMenu: View {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("显示 Sky MS") {
+            openWindow(id: "main")
+            NSApp.activate()
+        }
+        Divider()
+        Button("退出 Sky MS") { NSApp.terminate(nil) }
+    }
+}
+
+@main
+struct SkyMSApp: App {
+    init() { migrateLegacyUserDefaults() }
+
+    var body: some Scene {
+        Window("Sky MS", id: "main") { ContentView() }
+            .windowStyle(.hiddenTitleBar)
+            .defaultSize(width: 1280, height: 800)
+            .commands { CommandGroup(replacing: .newItem) {} }
+        MenuBarExtra {
+            SkyMSMenuBarMenu()
+        } label: {
+            Image(nsImage: SkyMSBrandAssets.menuBarIcon)
+        }
+        .menuBarExtraStyle(.menu)
+    }
+}
+
+struct SkyMSPageInfo: Identifiable {
+    let id: Int
+    let title: String
+    let sub: String
+    let icon: String
+    let tint: Color
+}
+
+struct ContentView: View {
+    @StateObject var backend = Backend()
+    @StateObject var appState = AppState()
+    @StateObject var sourceStore = SourceStore()
+    @StateObject var msstStore = MSSTStore()
+    @StateObject var secondSVCStore = SVCStore()
+    @StateObject var modelStore = ModelStore()
+    @StateObject var pythonRuntime = PythonRuntime()
+
+    private let pageGroups: [(String, [SkyMSPageInfo])] = [
+        ("音频", [
+            SkyMSPageInfo(id: 0, title: "人声分离", sub: "MSST / PyMSS 多级分离", icon: "waveform", tint: .blue),
+            SkyMSPageInfo(id: 1, title: "歌声转换", sub: "SVC 推理与变调", icon: "music.note", tint: .purple),
+            SkyMSPageInfo(id: 4, title: "一键翻唱", sub: "分离 → 转换 → 混音", icon: "wand.and.stars", tint: .pink),
+            SkyMSPageInfo(id: 5, title: "音源", sub: "5sing 搜索与下载", icon: "music.note.list", tint: .orange)
+        ]),
+        ("模型", [
+            SkyMSPageInfo(id: 2, title: "模型训练", sub: "SVC 预处理与训练", icon: "brain.head.profile", tint: .teal),
+            SkyMSPageInfo(id: 6, title: "模型管理", sub: "MSST / PyMSS / SVC", icon: "shippingbox", tint: .indigo)
+        ]),
+        ("其他", [
+            SkyMSPageInfo(id: 3, title: "小工具", sub: "智能音频切片", icon: "wrench.and.screwdriver", tint: .gray),
+            SkyMSPageInfo(id: 7, title: "环境", sub: "运行状态与发布页", icon: "cpu", tint: .green)
+        ])
+    ]
+
+    var body: some View {
+        NavigationSplitView {
+            sidebar
+        } detail: {
+            detailView
+        }
+        .skyMSPageBackground()
+        .environmentObject(backend)
+        .environmentObject(appState)
+        .environmentObject(sourceStore)
+        .environmentObject(msstStore)
+        .environmentObject(secondSVCStore)
+        .environmentObject(modelStore)
+        .sheet(isPresented: $pythonRuntime.needsInstall) {
+            PythonInstallSheet(runtime: pythonRuntime).interactiveDismissDisabled(true)
+        }
+        .frame(minWidth: 1080, minHeight: 700)
+        .onAppear {
+            ensureWorkspace()
+            pythonRuntime.check()
+            SkyMSWindowStyle.sync()
+        }
+    }
+
+    // MARK: 侧边栏（参照 SkyCC：全高玻璃 + 上探标题栏 + 分组 List）
+
+    private var sidebar: some View {
+        VStack(spacing: 0) {
+            appHeaderRow
+                .padding(.horizontal, 28)
+            sidebarNavList
+        }
+        .navigationSplitViewColumnWidth(min: 210, ideal: 232, max: 270)
+        .skyMSSidebarGlass()
+        .skyMSSidebarTopExtend()
+    }
+
+    private var appHeaderRow: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if let logo = SkyMSBrandAssets.sidebarLogo {
+                Image(nsImage: logo)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .frame(height: 56)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                Text("Sky MS").font(.system(size: 17, weight: .bold))
+            }
+        }
+        .padding(.vertical, 10)
+        .padding(.top, 65)
+    }
+
+    private var sidebarNavList: some View {
+        List(selection: $appState.tab) {
+            ForEach(pageGroups, id: \.0) { group in
+                Section {
+                    ForEach(group.1) { page in
+                        navRow(page)
+                            .tag(page.id)
+                            .listRowSeparator(.hidden)
+                    }
+                } header: {
+                    Text(group.0)
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(.tertiary)
+                        .tracking(1.0)
+                }
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .safeAreaInset(edge: .bottom) {
+            if backend.running {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini)
+                    Text("任务运行中").font(.system(size: 10.5)).foregroundStyle(.secondary)
+                    Spacer()
+                }
+                .padding(.horizontal, 16).padding(.vertical, 10)
+            }
+        }
+    }
+
+    private func navRow(_ page: SkyMSPageInfo) -> some View {
+        let selected = appState.tab == page.id
+        return HStack(spacing: 10) {
+            Image(systemName: page.icon)
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(selected ? Color.white : page.tint)
+                .frame(width: 24, height: 24)
+                .background(page.tint.opacity(selected ? 0.35 : 0.15),
+                            in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(page.title)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(selected ? Color.white : Color.primary)
+                Text(page.sub)
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(selected ? Color.white.opacity(0.75) : Color.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 2)
+        .animation(.easeInOut(duration: 0.15), value: selected)
+    }
+
+    // MARK: 详情页
+
+    @ViewBuilder
+    private var detailView: some View {
+        switch appState.tab {
+        case 1: SVCInferView()
+        case 2: SVCTrainView()
+        case 3: SVCToolsView()
+        case 4: PipelineView()
+        case 5: SourceView()
+        case 6: ModelView()
+        case 7: EnvironmentView()
+        default: MSSTView()
+        }
+    }
+}
+
+struct CompactRow<Content: View>: View {
+    let label: String
+    var help: String? = nil
+    let content: () -> Content
+    init(_ label: String, help: String? = nil, @ViewBuilder content: @escaping () -> Content) {
+        self.label = label; self.help = help; self.content = content
+    }
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(label).font(.system(size: 12)).foregroundColor(.secondary).lineLimit(1)
+                .frame(width: 128, alignment: .leading)
+                .help(help ?? "")
+            content()
+                .font(.system(size: 12))
+            Spacer(minLength: 0)
+        }.frame(height: 26)
+    }
+}
+
+struct FixedPicker: NSViewRepresentable {
+    var options: [(String, String)]
+    @Binding var selection: String
+    var width: CGFloat = 320
+    var onChange: ((String) -> Void)? = nil
+
+    final class Coordinator: NSObject {
+        var parent: FixedPicker
+        init(_ parent: FixedPicker) { self.parent = parent }
+        @objc func action(_ sender: NSPopUpButton) {
+            let idx = sender.indexOfSelectedItem
+            guard idx >= 0, idx < parent.options.count else { return }
+            let v = parent.options[idx].0
+            if parent.selection != v {
+                parent.selection = v
+                parent.onChange?(v)
+            }
+        }
+    }
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+    func makeNSView(context: Context) -> NSPopUpButton {
+        let b = NSPopUpButton(frame: .zero, pullsDown: false)
+        b.controlSize = .regular
+        b.font = NSFont.systemFont(ofSize: 12)
+        b.target = context.coordinator
+        b.action = #selector(Coordinator.action(_:))
+        b.translatesAutoresizingMaskIntoConstraints = false
+        b.widthAnchor.constraint(equalToConstant: width).isActive = true
+        b.heightAnchor.constraint(equalToConstant: 24).isActive = true
+        return b
+    }
+    func updateNSView(_ b: NSPopUpButton, context: Context) {
+        context.coordinator.parent = self
+        let titles = options.map { $0.1 }
+        if b.itemTitles != titles {
+            b.removeAllItems()
+            b.addItems(withTitles: titles)
+        }
+        if let idx = options.firstIndex(where: { $0.0 == selection }), b.indexOfSelectedItem != idx {
+            b.selectItem(at: idx)
+        }
+    }
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSPopUpButton, context: Context) -> CGSize? {
+        CGSize(width: width, height: 24)
+    }
+}
+
+struct RunProgress: View {
+    @EnvironmentObject var backend: Backend
+    var body: some View {
+        if backend.running {
+            HStack(spacing: 10) {
+                ProgressView(value: backend.progress).progressViewStyle(.linear).frame(width: 360)
+                Text("\(Int(backend.progress * 100))%").font(.caption).monospacedDigit().frame(width: 42, alignment: .trailing)
+                if !backend.progressLabel.isEmpty {
+                    Text(backend.progressLabel).font(.caption).foregroundColor(.secondary).lineLimit(1)
+                }
+                Spacer()
+            }
+        }
+    }
+}
+
+struct TwoCol<Content: View>: View {
+    let content: () -> Content
+    init(@ViewBuilder content: @escaping () -> Content) { self.content = content }
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 18, alignment: .leading), GridItem(.flexible(), spacing: 18, alignment: .leading)], alignment: .leading, spacing: 8) { content() }
+    }
+}
+
+struct CompactLog: View {
+    @EnvironmentObject var backend: Backend
+    @State var expanded = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.15)) { expanded.toggle() }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: expanded ? "chevron.down" : "chevron.right").font(.system(size: 10))
+                    Text("运行日志").font(.system(size: 12, weight: .medium))
+                    if backend.running { ProgressView().controlSize(.mini) }
+                    Spacer()
+                    Text(backend.log.isEmpty ? "暂无输出" : "点击查看").font(.caption2).foregroundColor(.secondary)
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            if expanded { LogPanel().frame(height: 130) }
+        }
+    }
+}
+
+struct Field: View {
+    var label: String
+    @Binding var value: String
+    var width: CGFloat? = nil
+    var body: some View {
+        HStack {
+            Text(label).frame(width: 150, alignment: .trailing).foregroundColor(.secondary)
+            TextField("", text: $value).textFieldStyle(.roundedBorder).frame(width: width)
+            Spacer()
+        }
+    }
+}
+
+struct PathField: View {
+    var label: String
+    @Binding var value: String
+    var folder: Bool
+    var body: some View {
+        HStack {
+            Text(label).frame(width: 150, alignment: .trailing).foregroundColor(.secondary)
+            TextField("", text: $value).textFieldStyle(.roundedBorder)
+            Button(folder ? "选择文件夹" : "选择文件") {
+                if folder { if let p = pickFolder() { value = p } } else if let p = pickFile() { value = p }
+            }
+        }
+    }
+}
+struct SectionBox<Content: View>: View {
+    let title: String
+    let content: () -> Content
+    init(_ title: String, @ViewBuilder content: @escaping () -> Content) { self.title = title; self.content = content }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title).font(.system(size: 13, weight: .semibold)).foregroundColor(.secondary)
+            content()
+        }
+        .padding(.horizontal, 16).padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(nsColor: .controlBackgroundColor).opacity(0.78)))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color(nsColor: .separatorColor).opacity(0.35), lineWidth: 0.8))
+    }
+}
+
+struct FormRow<Content: View>: View {
+    let label: String
+    var help: String? = nil
+    let content: () -> Content
+    init(_ label: String, help: String? = nil, @ViewBuilder content: @escaping () -> Content) {
+        self.label = label; self.help = help; self.content = content
+    }
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(label).multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
+                if let h = help, !h.isEmpty {
+                    Text(h).font(.caption).foregroundColor(.secondary).multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
+                }
+            }.frame(width: 220, alignment: .trailing)
+            content()
+            Spacer(minLength: 0)
+        }
+    }
+}
+
+struct PickerRow: View {
+    let label: String
+    var help: String? = nil
+    @Binding var selection: String
+    var options: [(String, String)]
+    var width: CGFloat = 380
+    var onChange: ((String) -> Void)? = nil
+    var body: some View {
+        FormRow(label, help: help) {
+            Picker("", selection: $selection) {
+                ForEach(options, id: \.0) { Text($0.1).tag($0.0) }
+            }
+            .labelsHidden().fixedSize().frame(width: width, alignment: .leading)
+            .onChange(of: selection) { _, v in onChange?(v) }
+        }
+    }
+}
+
+struct TextRow: View {
+    let label: String
+    var help: String? = nil
+    @Binding var value: String
+    var placeholder: String = ""
+    var width: CGFloat = 380
+    var body: some View {
+        FormRow(label, help: help) {
+            TextField(placeholder, text: $value).textFieldStyle(.roundedBorder).frame(width: width)
+        }
+    }
+}
+
+struct ActionRow<Content: View>: View {
+    let content: () -> Content
+    init(@ViewBuilder content: @escaping () -> Content) { self.content = content }
+    var body: some View {
+        HStack(spacing: 10) { Spacer().frame(width: 220); content(); Spacer(minLength: 0) }
+    }
+}
+
+func options(_ items: [String], noneValue: String = "", noneLabel: String = "不使用") -> [(String, String)] {
+    var r: [(String, String)] = [(noneValue, noneLabel)]
+    r += items.map { ($0, $0) }
+    return r
+}
