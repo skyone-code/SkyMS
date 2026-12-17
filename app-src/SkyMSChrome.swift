@@ -169,7 +169,7 @@ extension View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(Color.white.opacity(0.28), lineWidth: 0.8)
             Image(systemName: icon)
-                .font(.title3.weight(.semibold))
+                .font(.system(size: 19, weight: .semibold))
                 .foregroundStyle(.white)
         }
         .frame(width: 44, height: 44)
@@ -180,11 +180,11 @@ extension View {
             iconTile
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                    .font(.title.weight(.bold))
+                    .font(.system(size: 21, weight: .bold))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                 Text(sub)
-                    .font(.subheadline)
+                    .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
@@ -199,14 +199,21 @@ extension View {
             }
             .padding(.leading, 22)
             .padding(.trailing, 30)
-            .padding(.top, 16)
+            .padding(.top, 14)
             .padding(.bottom, 10)
             .frame(maxWidth: .infinity, alignment: .center)
             self
                 .safeAreaBar(edge: .top) { bar }
                 .ignoresSafeArea(.container, edges: .top)
         } else {
+            let trailingStyled = trailingView
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.trailing, 30)
             self
+                .toolbar {
+                    ToolbarItem(placement: .navigation) { titleStack.padding(.top, 8) }
+                    ToolbarItem(placement: .primaryAction) { trailingStyled }
+                }
         }
     }
 

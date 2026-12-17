@@ -639,16 +639,24 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 9) {
                 ZStack {
-                    Circle().fill(statusColor.opacity(0.18)).frame(width: 24, height: 24)
-                    Circle().fill(statusColor).frame(width: 7, height: 7)
+                    Circle().fill(statusColor.opacity(0.14)).frame(width: 22, height: 22)
+                    Circle().fill(statusColor).frame(width: 6, height: 6)
+                        .shadow(color: statusColor.opacity(0.65), radius: 4, x: 0, y: 0)
                 }
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(backend.running ? "任务运行中" : "引擎空闲")
-                        .font(.caption.weight(.semibold))
-                    Text(backend.running ? (backend.progressLabel.isEmpty ? "正在处理音频" : backend.progressLabel) : "本地离线运行")
-                        .font(.caption2)
+                .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("核心服务")
+                        .font(.system(size: 9.5, weight: .semibold))
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                    Text(backend.running ? "运行中" : "引擎空闲")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.primary.opacity(0.86))
+                    if backend.running {
+                        Text(backend.progressLabel.isEmpty ? "正在处理音频" : backend.progressLabel)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
                 }
                 Spacer(minLength: 0)
                 if backend.running {
@@ -669,14 +677,15 @@ struct ContentView: View {
                     .progressViewStyle(.linear)
             }
         }
-        .padding(11)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 7)
         .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.primary.opacity(0.055))
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .fill(Color(nsColor: .controlBackgroundColor).opacity(0.42))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.6)
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.7)
         )
         .padding(.horizontal, 12)
         .padding(.bottom, 12)
@@ -913,14 +922,14 @@ struct SectionBox<Content: View>: View {
                         .foregroundStyle(SkyMSTheme.accent)
                 }
                 Text(title)
-                    .font(.callout.weight(.semibold))
+                    .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(.primary)
+                    .lineLimit(1)
                 Spacer(minLength: 0)
             }
             content()
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
+        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .skyMSCard()
     }
