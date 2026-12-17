@@ -252,7 +252,7 @@ struct SVCDependencySections: View {
 
     private var svcTrainPretrainSection: some View {
         let installedCount = store.svcTrainPretrain.filter { ($0["installed"] as? Bool) == true }.count
-        return SectionBox("SVC 训练底模 · 训练依赖（\(installedCount) / \(store.svcTrainPretrain.count)）", icon: "graduationcap") {
+        return SectionBox("SVC 训练底模 · 训练依赖（\(installedCount) / \(store.svcTrainPretrain.count)）") {
             Text("So-VITS 与扩散模型训练用的预训练底模（G_0.pth / D_0.pth / model_0.pt）；安装到 pre_trained_model，缺少时训练无法正常进行。")
                 .font(.caption).foregroundColor(.secondary)
             if store.svcTrainPretrainLoading {
@@ -334,7 +334,7 @@ struct SVCDependencySections: View {
 
     private var svcRuntimePretrainSection: some View {
         let installedCount = store.svcPretrain.filter { ($0["installed"] as? Bool) == true }.count
-        return SectionBox("SVC 运行组件 · 推理依赖（\(installedCount) / \(store.svcPretrain.count)）", icon: "puzzlepiece.extension") {
+        return SectionBox("SVC 运行组件 · 推理依赖（\(installedCount) / \(store.svcPretrain.count)）") {
             Text("推理运行所需的编码器、F0 预测器与声码器；缺少时歌声转换无法正常运行。已有文件会自动识别。")
                 .font(.caption).foregroundColor(.secondary)
             if store.svcPretrainLoading {
