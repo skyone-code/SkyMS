@@ -561,7 +561,7 @@ struct ContentView: View {
         .sheet(isPresented: $pythonRuntime.needsInstall) {
             PythonInstallSheet(runtime: pythonRuntime).interactiveDismissDisabled(true)
         }
-        .frame(minWidth: 1080, minHeight: 700)
+        .frame(minWidth: 1020, minHeight: 700)
         .onAppear {
             ensureWorkspace()
             pythonRuntime.check()
@@ -849,7 +849,12 @@ struct TwoCol<Content: View>: View {
     let content: () -> Content
     init(@ViewBuilder content: @escaping () -> Content) { self.content = content }
     var body: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 18, alignment: .leading), GridItem(.flexible(), spacing: 18, alignment: .leading)], alignment: .leading, spacing: 8) { content() }
+        // 宽屏两列；内容区不足两列舒适宽度时自动降为单列，避免标签与输入框相撞。
+        LazyVGrid(
+            columns: [GridItem(.adaptive(minimum: 360, maximum: .infinity), spacing: 18, alignment: .leading)],
+            alignment: .leading,
+            spacing: 8
+        ) { content() }
     }
 }
 

@@ -66,15 +66,15 @@ struct PipelineView: View {
                 VStack(spacing: 10) {
                     SectionBox("输入与输出") {
                         CompactRow("输入歌曲") {
-                            TextField("选择待处理的歌曲文件", text: $audio).textFieldStyle(.roundedBorder).frame(width: 360)
-                            Button("文件…") { if let p = pickFile(types: ["wav","flac","mp3","m4a","aac","ogg"], startDir: PIPELINE_INPUT_DIR) { audio = p } }
-                            Button("音源…") { appState.tab = 5 }
+                            TextField("选择待处理的歌曲文件", text: $audio).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 360)
+                            Button("文件…") { if let p = pickFile(types: ["wav","flac","mp3","m4a","aac","ogg"], startDir: PIPELINE_INPUT_DIR) { audio = p } }.fixedSize()
+                            Button("音源…") { appState.tab = 5 }.fixedSize()
                         }
                         CompactRow("最终输出目录") {
-                            TextField("", text: $outputDir).textFieldStyle(.roundedBorder).frame(width: 360)
-                            Button("选择文件夹…") { if let p = pickFolder(startDir: outputDir) { outputDir = p } }
-                            Button("在访达打开") { NSWorkspace.shared.open(URL(fileURLWithPath: outputDir)) }
-                            Button("恢复默认") { outputDir = PIPELINE_OUTPUT_DIR }.disabled(outputDir == PIPELINE_OUTPUT_DIR)
+                            TextField("", text: $outputDir).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 360)
+                            Button("选择文件夹…") { if let p = pickFolder(startDir: outputDir) { outputDir = p } }.fixedSize()
+                            Button("在访达打开") { NSWorkspace.shared.open(URL(fileURLWithPath: outputDir)) }.fixedSize()
+                            Button("恢复默认") { outputDir = PIPELINE_OUTPUT_DIR }.disabled(outputDir == PIPELINE_OUTPUT_DIR).fixedSize()
                         }
                         Divider()
                         HStack(spacing: 8) {

@@ -32,14 +32,14 @@ struct SVCToolsView: View {
     var sliceSection: some View {
         SectionBox("智能音频切片") {
             CompactRow("输入音频") {
-                TextField("选择待切片的音频文件", text: $sliceIn).textFieldStyle(.roundedBorder).frame(width: 360)
-                Button("文件…") { if let p = pickFile(types: ["wav","flac","mp3","m4a","aac","ogg"], startDir: SVC_INPUT_DIR) { sliceIn = p } }
+                TextField("选择待切片的音频文件", text: $sliceIn).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 360)
+                Button("文件…") { if let p = pickFile(types: ["wav","flac","mp3","m4a","aac","ogg"], startDir: SVC_INPUT_DIR) { sliceIn = p } }.fixedSize()
             }
             CompactRow("输出目录") {
-                TextField("", text: $sliceOut).textFieldStyle(.roundedBorder).frame(width: 360)
-                Button("选择文件夹…") { if let p = pickFolder(startDir: sliceOut) { sliceOut = p } }
-                Button("在访达打开") { NSWorkspace.shared.open(URL(fileURLWithPath: sliceOut)) }
-                Button("恢复默认") { sliceOut = SVC_DATASET_DIR }.disabled(sliceOut == SVC_DATASET_DIR)
+                TextField("", text: $sliceOut).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 360)
+                Button("选择文件夹…") { if let p = pickFolder(startDir: sliceOut) { sliceOut = p } }.fixedSize()
+                Button("在访达打开") { NSWorkspace.shared.open(URL(fileURLWithPath: sliceOut)) }.fixedSize()
+                Button("恢复默认") { sliceOut = SVC_DATASET_DIR }.disabled(sliceOut == SVC_DATASET_DIR).fixedSize()
             }
             TwoCol {
                 CompactRow("最大时长（秒）") { TextField("", text: $maxSec).textFieldStyle(.roundedBorder).frame(width: 260) }

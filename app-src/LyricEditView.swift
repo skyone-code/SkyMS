@@ -84,27 +84,27 @@ struct LyricEditView: View {
                         }
                         if sepEngine == "existing" {
                             CompactRow("人声文件") {
-                                TextField("选择已分离的人声文件", text: $vocalFile).textFieldStyle(.roundedBorder).frame(width: 360)
-                                Button("文件…") { if let p = pickFile(types: ["wav","flac","mp3","m4a","aac","ogg"], startDir: SVC_INPUT_DIR) { vocalFile = p } }
+                                TextField("选择已分离的人声文件", text: $vocalFile).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 360)
+                                Button("文件…") { if let p = pickFile(types: ["wav","flac","mp3","m4a","aac","ogg"], startDir: SVC_INPUT_DIR) { vocalFile = p } }.fixedSize()
                                 if !vocalFile.isEmpty { Button("清除") { vocalFile = "" }.buttonStyle(.link) }
                             }
                             CompactRow("伴奏文件") {
-                                TextField("可选：选择已分离的伴奏", text: $accompFile).textFieldStyle(.roundedBorder).frame(width: 360)
-                                Button("文件…") { if let p = pickFile(types: ["wav","flac","mp3","m4a","aac","ogg"], startDir: SVC_INPUT_DIR) { accompFile = p } }
+                                TextField("可选：选择已分离的伴奏", text: $accompFile).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 360)
+                                Button("文件…") { if let p = pickFile(types: ["wav","flac","mp3","m4a","aac","ogg"], startDir: SVC_INPUT_DIR) { accompFile = p } }.fixedSize()
                                 if !accompFile.isEmpty { Button("清除") { accompFile = "" }.buttonStyle(.link) }
                             }
                         } else {
                             CompactRow("原曲音频") {
-                                TextField("选择要改词的歌曲", text: $audio).textFieldStyle(.roundedBorder).frame(width: 360)
-                                Button("文件…") { if let p = pickFile(types: ["wav","flac","mp3","m4a","aac","ogg"], startDir: SVC_INPUT_DIR) { audio = p } }
+                                TextField("选择要改词的歌曲", text: $audio).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 360)
+                                Button("文件…") { if let p = pickFile(types: ["wav","flac","mp3","m4a","aac","ogg"], startDir: SVC_INPUT_DIR) { audio = p } }.fixedSize()
                                 if !audio.isEmpty { Button("清除") { audio = "" }.buttonStyle(.link) }
                             }
                         }
                         CompactRow("输出目录") {
-                            TextField("", text: $outputDir).textFieldStyle(.roundedBorder).frame(width: 360)
-                            Button("选择文件夹…") { if let p = pickFolder(startDir: outputDir) { outputDir = p } }
-                            Button("在访达打开") { NSWorkspace.shared.open(URL(fileURLWithPath: outputDir)) }
-                            Button("恢复默认") { outputDir = WORKSPACE + "/output/conversion/lyric_edit" }.disabled(outputDir == WORKSPACE + "/output/conversion/lyric_edit")
+                            TextField("", text: $outputDir).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 360)
+                            Button("选择文件夹…") { if let p = pickFolder(startDir: outputDir) { outputDir = p } }.fixedSize()
+                            Button("在访达打开") { NSWorkspace.shared.open(URL(fileURLWithPath: outputDir)) }.fixedSize()
+                            Button("恢复默认") { outputDir = WORKSPACE + "/output/conversion/lyric_edit" }.disabled(outputDir == WORKSPACE + "/output/conversion/lyric_edit").fixedSize()
                         }
                         Text(sepHelp)
                             .font(.caption).foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: .leading)

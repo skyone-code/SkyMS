@@ -81,7 +81,7 @@ struct SourceView: View {
                             FixedPicker(options: providers, selection: $store.provider, width: 340)
                         }
                         CompactRow("搜索关键词") {
-                            TextField("输入歌名、歌手或关键词", text: $store.keyword).textFieldStyle(.roundedBorder).frame(width: 340)
+                            TextField("输入歌名、歌手或关键词", text: $store.keyword).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 340)
                                 .onSubmit { search() }
                             Button("搜索") { search() }.buttonStyle(SkyMSPrimaryButtonStyle()).disabled(searching || store.keyword.trimmingCharacters(in: .whitespaces).isEmpty)
                             if searching { ProgressView().controlSize(.small) }
@@ -95,10 +95,10 @@ struct SourceView: View {
                             Text("按 5sing 官方排行榜字段排序").font(.caption).foregroundColor(.secondary)
                         }
                         CompactRow("下载保存目录") {
-                            TextField("", text: $store.outDir).textFieldStyle(.roundedBorder).frame(width: 340)
-                            Button("选择文件夹…") { if let p = pickFolder(startDir: store.outDir) { store.outDir = p } }
-                            Button("在访达打开") { NSWorkspace.shared.open(URL(fileURLWithPath: store.outDir)) }
-                            Button("恢复默认") { store.outDir = SOURCE_DOWNLOAD_DIR }.disabled(store.outDir == SOURCE_DOWNLOAD_DIR)
+                            TextField("", text: $store.outDir).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 340)
+                            Button("选择文件夹…") { if let p = pickFolder(startDir: store.outDir) { store.outDir = p } }.fixedSize()
+                            Button("在访达打开") { NSWorkspace.shared.open(URL(fileURLWithPath: store.outDir)) }.fixedSize()
+                            Button("恢复默认") { store.outDir = SOURCE_DOWNLOAD_DIR }.disabled(store.outDir == SOURCE_DOWNLOAD_DIR).fixedSize()
                         }
                         if !store.status.isEmpty {
                             HStack(spacing: 8) {

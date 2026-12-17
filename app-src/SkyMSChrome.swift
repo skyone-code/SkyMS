@@ -187,6 +187,7 @@ extension View {
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.82)
             }
         }
         if #available(macOS 26.0, *) {

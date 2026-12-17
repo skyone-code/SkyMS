@@ -102,18 +102,23 @@ struct MSSTView: View {
                     VStack(spacing: 10) {
                         SectionBox("输入与输出") {
                         CompactRow("输入音频/文件夹") {
-                            TextField("选择待分离的歌曲文件夹或单个音频文件", text: $input).textFieldStyle(.roundedBorder).frame(width: 360)
-                            Button("文件…") { if let p = pickFile(startDir: MSST_INPUT_DIR) { input = p } }
-                            Button("文件夹…") { if let p = pickFolder(startDir: MSST_INPUT_DIR) { input = p } }
+                            TextField("选择待分离的歌曲文件夹或单个音频文件", text: $input).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 360)
+                            Button("文件…") { if let p = pickFile(startDir: MSST_INPUT_DIR) { input = p } }.fixedSize()
+                            Button("文件夹…") { if let p = pickFolder(startDir: MSST_INPUT_DIR) { input = p } }.fixedSize()
                         }
                         CompactRow("输出根目录") {
-                            TextField(MSST_OUTPUT_DIR, text: $storeRoot).textFieldStyle(.roundedBorder).frame(width: 360)
-                            Button("选择文件夹…") { if let p = pickFolder(startDir: storeRootResolved) { storeRoot = p } }
-                            Button("在访达打开") { NSWorkspace.shared.open(outputRootURL) }
-                            if !rootIsDefault {
-                                Button("恢复默认") { storeRoot = MSST_OUTPUT_DIR }
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 8) {
+                                    TextField(MSST_OUTPUT_DIR, text: $storeRoot).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 360)
+                                    Button("选择文件夹…") { if let p = pickFolder(startDir: storeRootResolved) { storeRoot = p } }.fixedSize()
+                                    Button("在访达打开") { NSWorkspace.shared.open(outputRootURL) }.fixedSize()
+                                    if !rootIsDefault {
+                                        Button("恢复默认") { storeRoot = MSST_OUTPUT_DIR }.fixedSize()
+                                    }
+                                }
+                                Text(rootIsDefault ? "默认：~/SkyMS/output/separation" : "当前目录下生成四级子目录")
+                                    .font(.caption2).foregroundColor(.secondary).lineLimit(1)
                             }
-                            Text(rootIsDefault ? "默认：~/SkyMS/output/separation" : "当前目录下生成四级子目录").font(.caption).foregroundColor(.secondary)
                         }
                         CompactRow("推理选项") {
                             Toggle("快速推理", isOn: $fast).toggleStyle(.checkbox)
@@ -171,16 +176,16 @@ struct MSSTView: View {
                         SectionBox("输入与输出") {
                             CompactRow("输入音频/文件夹") {
                                 TextField("选择待分离的歌曲文件夹或单个音频文件", text: $pymssInput).textFieldStyle(.roundedBorder).frame(width: 340)
-                                Button("文件…") { if let p = pickFile(startDir: MSST_INPUT_DIR) { pymssInput = p } }
-                                Button("文件夹…") { if let p = pickFolder(startDir: MSST_INPUT_DIR) { pymssInput = p } }
-                                Button("音源…") { appState.tab = 5 }
+                                Button("文件…") { if let p = pickFile(startDir: MSST_INPUT_DIR) { pymssInput = p } }.fixedSize()
+                                Button("文件夹…") { if let p = pickFolder(startDir: MSST_INPUT_DIR) { pymssInput = p } }.fixedSize()
+                                Button("音源…") { appState.tab = 5 }.fixedSize()
                             }
                             CompactRow("输出目录") {
                                 TextField("", text: $pymssOut).textFieldStyle(.roundedBorder).frame(width: 340)
-                                Button("选择文件夹…") { if let p = pickFolder(startDir: MSST_OUTPUT_DIR) { pymssOut = p } }
-                                Button("在访达打开") { NSWorkspace.shared.open(pymssOutURL) }
+                                Button("选择文件夹…") { if let p = pickFolder(startDir: MSST_OUTPUT_DIR) { pymssOut = p } }.fixedSize()
+                                Button("在访达打开") { NSWorkspace.shared.open(pymssOutURL) }.fixedSize()
                                 if !pymssLastDir.isEmpty { OpenPathButton(path: pymssLastDir, title: "上次输出") }
-                                Button("恢复默认") { pymssOut = MSST_PYMSS_OUTPUT_DIR }.disabled(pymssOutDefault)
+                                Button("恢复默认") { pymssOut = MSST_PYMSS_OUTPUT_DIR }.disabled(pymssOutDefault).fixedSize()
                             }
                             CompactRow("推理选项") {
                                 Toggle("快速配置", isOn: $pymssFast).toggleStyle(.checkbox)

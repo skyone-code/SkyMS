@@ -154,10 +154,10 @@ struct SVCInferView: View {
                     }
                     SectionBox("输出") {
                         CompactRow("输出目录") {
-                            TextField("", text: $outputDir).textFieldStyle(.roundedBorder).frame(width: 360)
-                            Button("选择文件夹…") { if let p = pickFolder(startDir: outputDir) { outputDir = p } }
-                            Button("在访达打开") { NSWorkspace.shared.open(URL(fileURLWithPath: outputDir)) }
-                            Button("恢复默认") { outputDir = SVC_OUTPUT_DIR }
+                            TextField("", text: $outputDir).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 360)
+                            Button("选择文件夹…") { if let p = pickFolder(startDir: outputDir) { outputDir = p } }.fixedSize()
+                            Button("在访达打开") { NSWorkspace.shared.open(URL(fileURLWithPath: outputDir)) }.fixedSize()
+                            Button("恢复默认") { outputDir = SVC_OUTPUT_DIR }.fixedSize()
                                 .disabled(outputDir == SVC_OUTPUT_DIR)
                         }
                         if !outputs.isEmpty {

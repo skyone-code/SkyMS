@@ -1591,7 +1591,7 @@ struct ModelImportSheet: View {
             Text("或手动选择文件导入").font(.caption).foregroundColor(.secondary)
 
             CompactRow("权重文件") {
-                TextField(engine == "msst" ? "选择 .ckpt / .chpt" : "选择 .pth", text: $weight).textFieldStyle(.roundedBorder).frame(width: 360)
+                TextField(engine == "msst" ? "选择 .ckpt / .chpt" : "选择 .pth", text: $weight).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 360)
                 Button("选择…") {
                     if let p = pickFile(types: engine == "msst" ? ["ckpt","chpt"] : ["pth"]) {
                         weight = p
@@ -1604,14 +1604,14 @@ struct ModelImportSheet: View {
                 }
             }
             CompactRow(engine == "msst" ? "配置文件" : "JSON 配置") {
-                TextField(engine == "msst" ? "选择模型 YAML 配置" : "选择同名 .json 配置", text: $config).textFieldStyle(.roundedBorder).frame(width: 360)
+                TextField(engine == "msst" ? "选择模型 YAML 配置" : "选择同名 .json 配置", text: $config).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 360)
                 Button("选择…") {
                     if let p = pickFile(types: engine == "msst" ? ["yaml","yml"] : ["json"]) { config = p }
                 }
             }
             if engine == "msst" {
                 CompactRow("fast 配置") {
-                    TextField("可选", text: $fastConfig).textFieldStyle(.roundedBorder).frame(width: 360)
+                    TextField("可选", text: $fastConfig).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 360)
                     Button("选择…") { if let p = pickFile(types: ["yaml","yml"]) { fastConfig = p } }
                 }
                 CompactRow("模型分类") {
@@ -1621,24 +1621,24 @@ struct ModelImportSheet: View {
                     FixedPicker(options: typeOpts, selection: $modelType, width: 360)
                 }
                 CompactRow("主轨名称") {
-                    TextField("vocals / karaoke / instrumental …", text: $mainTrack).textFieldStyle(.roundedBorder).frame(width: 360)
+                    TextField("vocals / karaoke / instrumental …", text: $mainTrack).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 360)
                 }
             } else {
                 CompactRow("扩散模型") {
-                    TextField("可选 .pt", text: $diffsion).textFieldStyle(.roundedBorder).frame(width: 360)
+                    TextField("可选 .pt", text: $diffsion).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 360)
                     Button("选择…") { if let p = pickFile(types: ["pt"]) { diffsion = p } }
                 }
                 CompactRow("扩散配置") {
-                    TextField("可选同名 .yaml", text: $diffConfig).textFieldStyle(.roundedBorder).frame(width: 360)
+                    TextField("可选同名 .yaml", text: $diffConfig).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 360)
                     Button("选择…") { if let p = pickFile(types: ["yaml","yml"]) { diffConfig = p } }
                 }
             }
             CompactRow("保存文件名") {
-                TextField("默认使用源文件名", text: $name).textFieldStyle(.roundedBorder).frame(width: 360)
+                TextField("默认使用源文件名", text: $name).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 360)
             }
             if engine == "msst" {
                 CompactRow("模型描述") {
-                    TextField("可选说明", text: $description).textFieldStyle(.roundedBorder).frame(width: 360)
+                    TextField("可选说明", text: $description).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 360)
                 }
             }
             CompactRow("") {
