@@ -17,6 +17,7 @@ struct EnvironmentSnapshot {
 }
 
 struct EnvironmentView: View {
+    @EnvironmentObject var store: ModelStore
     @State private var snapshot = EnvironmentSnapshot()
     @State private var loading = true
     @State private var installing = false
@@ -80,6 +81,8 @@ struct EnvironmentView: View {
                         }
                     }
 
+                    SVCDependencySections()
+
                     SectionBox("组件发布页") {
                         VStack(alignment: .leading, spacing: 10) {
                             Text("CUDA 用户态与 PyTorch 适配包和 Sky CC「驱动组件」使用同一套发布仓库。这里只提供发布页入口，下载与安装请前往对应平台。")
@@ -103,7 +106,7 @@ struct EnvironmentView: View {
                 .padding(.top, 12)
                 .padding(.bottom, 24)
             }
-            .skyMSPageHeader(title: "环境", sub: "Sky MS 运行环境状态 · 组件发布页", icon: "cpu") {
+            .skyMSPageHeader(title: "环境依赖", sub: "运行环境 · SVC 训练与推理依赖 · 组件发布页", icon: "cpu") {
                 if loading { ProgressView().controlSize(.small) }
                 SkyMSRefreshButton(help: "刷新环境状态") { reload() }
                     .disabled(loading)
@@ -148,6 +151,8 @@ struct EnvironmentView: View {
 
     private func reload() {
         loading = true
+        store.loadSvcPretrain()
+        store.loadSvcTrainPretrain()
         DispatchQueue.global().async {
             let next = Self.detect()
             DispatchQueue.main.async {
@@ -216,6 +221,253 @@ struct EnvironmentView: View {
         parts.append(svcOK ? "svc-venv 已就绪" : "svc-venv 缺失")
         s.runtimeDetail = parts.joined(separator: " · ")
         return s
+    }
+}
+
+struct SVCDependencySections: View {
+    @EnvironmentObject var store: ModelStore
+    @EnvironmentObject var svcStore: SVCStore
+
+    private let colStatus: CGFloat = 62
+    private let colSize: CGFloat = 70
+    private let colAction: CGFloat = 166
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if store.busy || !store.status.isEmpty {
+                HStack(spacing: 8) {
+                    if store.busy { ProgressView().controlSize(.small) }
+                    Text(store.status)
+                        .font(.caption)
+                        .foregroundColor(store.statusIsError ? .red : .secondary)
+                        .lineLimit(2)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 4)
+            }
+            svcTrainPretrainSection
+            svcRuntimePretrainSection
+        }
+    }
+
+    private var svcTrainPretrainSection: some View {
+        let installedCount = store.svcTrainPretrain.filter { ($0["installed"] as? Bool) == true }.count
+        return SectionBox("SVC 训练底模 · 训练依赖（\(installedCount) / \(store.svcTrainPretrain.count)）", icon: "graduationcap") {
+            Text("So-VITS 与扩散模型训练用的预训练底模（G_0.pth / D_0.pth / model_0.pt）；安装到 pre_trained_model，缺少时训练无法正常进行。")
+                .font(.caption).foregroundColor(.secondary)
+            if store.svcTrainPretrainLoading {
+                HStack(spacing: 6) { ProgressView().controlSize(.small); Text("正在检查 SVC 训练底模…").font(.caption).foregroundColor(.secondary) }
+                    .padding(.vertical, 4)
+            }
+            if !store.svcTrainPretrainWarning.isEmpty {
+                Text(store.svcTrainPretrainWarning).font(.caption).foregroundColor(.orange)
+            }
+            if store.svcTrainPretrain.isEmpty && !store.svcTrainPretrainLoading {
+                HStack(spacing: 8) {
+                    Text("读取训练底模清单失败").font(.caption).foregroundColor(.secondary)
+                    Button("重新检查") { store.loadSvcTrainPretrain() }
+                }
+            }
+            if !store.svcTrainPretrain.isEmpty {
+                HStack(spacing: 8) {
+                    Text("训练底模 / 类别 · 说明").font(.caption).foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                    Text("状态").font(.caption).foregroundColor(.secondary).frame(width: colStatus, alignment: .leading)
+                    Text("大小").font(.caption).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
+                    Text("操作").font(.caption).foregroundColor(.secondary).frame(width: colAction, alignment: .leading)
+                }.padding(.horizontal, 4)
+                Divider()
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(store.svcTrainPretrain.enumerated()), id: \.offset) { idx, item in
+                        let id = item["id"] as? String ?? ""
+                        let name = item["name"] as? String ?? ""
+                        let cat = item["category_label"] as? String ?? ""
+                        let desc = item["desc"] as? String ?? ""
+                        let file = item["filename"] as? String ?? ""
+                        let size = (item["size"] as? NSNumber)?.int64Value ?? 0
+                        let installed = item["installed"] as? Bool ?? false
+                        let path = item["path"] as? String ?? ""
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 8) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack(spacing: 6) {
+                                        Text(name).font(.callout.weight(.medium)).lineLimit(1)
+                                        Text(cat).font(.caption.weight(.medium))
+                                            .padding(.horizontal, 5).padding(.vertical, 1)
+                                            .background(Color.teal.opacity(0.18), in: Capsule())
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Text(desc).font(.caption).foregroundColor(.secondary).lineLimit(1).truncationMode(.tail)
+                                        .help(desc)
+                                    Text(file).font(.caption).foregroundColor(.secondary.opacity(0.8)).lineLimit(1).truncationMode(.middle)
+                                }.frame(maxWidth: .infinity, alignment: .leading)
+                                Text(installed ? "已安装" : "未安装")
+                                    .font(.subheadline)
+                                    .foregroundColor(installed ? .green : .orange)
+                                    .frame(width: colStatus, alignment: .leading)
+                                Text(bytesText(size)).font(.subheadline).foregroundColor(.secondary)
+                                    .frame(width: colSize, alignment: .leading)
+                                HStack(spacing: 4) {
+                                    if !installed {
+                                        Button("下载") { downloadSvcTrainPretrain(id, name: name) }.disabled(store.busy)
+                                    } else {
+                                        Button("访达") { reveal(path) }
+                                    }
+                                }
+                                .font(.subheadline).controlSize(.small)
+                                .frame(width: colAction, alignment: .leading)
+                            }
+                            if store.downloadName == "trainpretrain:" + id && store.busy {
+                                HStack(spacing: 6) {
+                                    ProgressView(value: min(100, max(0, store.downloadPct)), total: 100).frame(width: 220)
+                                    Text(store.downloadLabel.isEmpty ? String(format: "%.0f%%", store.downloadPct) : store.downloadLabel)
+                                        .font(.caption).foregroundColor(.secondary).lineLimit(1)
+                                }
+                            }
+                        }
+                        .padding(.vertical, 5).padding(.horizontal, 4)
+                        if idx < store.svcTrainPretrain.count - 1 { Divider() }
+                    }
+                }
+            }
+        }
+    }
+
+    private var svcRuntimePretrainSection: some View {
+        let installedCount = store.svcPretrain.filter { ($0["installed"] as? Bool) == true }.count
+        return SectionBox("SVC 运行组件 · 推理依赖（\(installedCount) / \(store.svcPretrain.count)）", icon: "puzzlepiece.extension") {
+            Text("推理运行所需的编码器、F0 预测器与声码器；缺少时歌声转换无法正常运行。已有文件会自动识别。")
+                .font(.caption).foregroundColor(.secondary)
+            if store.svcPretrainLoading {
+                HStack(spacing: 6) { ProgressView().controlSize(.small); Text("正在检查 SVC 运行组件…").font(.caption).foregroundColor(.secondary) }
+                    .padding(.vertical, 4)
+            }
+            if !store.svcPretrainWarning.isEmpty {
+                Text(store.svcPretrainWarning).font(.caption).foregroundColor(.orange)
+            }
+            if store.svcPretrain.isEmpty && !store.svcPretrainLoading {
+                HStack(spacing: 8) {
+                    Text("读取运行组件清单失败").font(.caption).foregroundColor(.secondary)
+                    Button("重新检查") { store.loadSvcPretrain() }
+                }
+            }
+            if !store.svcPretrain.isEmpty {
+                HStack(spacing: 8) {
+                    Text("运行组件 / 类别 · 说明").font(.caption).foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                    Text("状态").font(.caption).foregroundColor(.secondary).frame(width: colStatus, alignment: .leading)
+                    Text("大小").font(.caption).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
+                    Text("操作").font(.caption).foregroundColor(.secondary).frame(width: colAction, alignment: .leading)
+                }.padding(.horizontal, 4)
+                Divider()
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(store.svcPretrain.enumerated()), id: \.offset) { idx, item in
+                        let id = item["id"] as? String ?? ""
+                        let name = item["name"] as? String ?? ""
+                        let cat = item["category_label"] as? String ?? ""
+                        let desc = item["desc"] as? String ?? ""
+                        let file = item["filename"] as? String ?? ""
+                        let size = (item["size"] as? NSNumber)?.int64Value ?? 0
+                        let installed = item["installed"] as? Bool ?? false
+                        let path = item["path"] as? String ?? ""
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 8) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack(spacing: 6) {
+                                        Text(name).font(.callout.weight(.medium)).lineLimit(1)
+                                        if item["required"] as? Bool == true {
+                                            Text("必装").font(.caption.weight(.semibold))
+                                                .padding(.horizontal, 5).padding(.vertical, 1)
+                                                .background(Color.orange.opacity(0.22), in: Capsule())
+                                                .foregroundStyle(.orange)
+                                        }
+                                        Text(cat).font(.caption.weight(.medium))
+                                            .padding(.horizontal, 5).padding(.vertical, 1)
+                                            .background(Color.accentColor.opacity(0.14), in: Capsule())
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Text(desc).font(.caption).foregroundColor(.secondary).lineLimit(1).truncationMode(.tail)
+                                        .help(desc)
+                                    Text(file).font(.caption).foregroundColor(.secondary.opacity(0.8)).lineLimit(1).truncationMode(.middle)
+                                }.frame(maxWidth: .infinity, alignment: .leading)
+                                Text(installed ? "已安装" : "未安装")
+                                    .font(.subheadline)
+                                    .foregroundColor(installed ? .green : .orange)
+                                    .frame(width: colStatus, alignment: .leading)
+                                Text(bytesText(size)).font(.subheadline).foregroundColor(.secondary)
+                                    .frame(width: colSize, alignment: .leading)
+                                HStack(spacing: 4) {
+                                    if !installed {
+                                        Button("下载") { downloadSvcPretrain(id, name: name) }.disabled(store.busy)
+                                    } else {
+                                        Button("访达") { reveal(path) }
+                                    }
+                                }
+                                .font(.subheadline).controlSize(.small)
+                                .frame(width: colAction, alignment: .leading)
+                            }
+                            if store.downloadName == "pretrain:" + id && store.busy {
+                                HStack(spacing: 6) {
+                                    ProgressView(value: min(100, max(0, store.downloadPct)), total: 100).frame(width: 220)
+                                    Text(store.downloadLabel.isEmpty ? String(format: "%.0f%%", store.downloadPct) : store.downloadLabel)
+                                        .font(.caption).foregroundColor(.secondary).lineLimit(1)
+                                }
+                            }
+                        }
+                        .padding(.vertical, 5).padding(.horizontal, 4)
+                        if idx < store.svcPretrain.count - 1 { Divider() }
+                    }
+                }
+            }
+        }
+    }
+
+    private func bytesText(_ n: Int64) -> String {
+        if n <= 0 { return "—" }
+        return ByteCountFormatter.string(fromByteCount: n, countStyle: .file)
+    }
+
+    private func reveal(_ path: String) {
+        let p = path.trimmingCharacters(in: .whitespaces)
+        guard !p.isEmpty else { return }
+        if FileManager.default.fileExists(atPath: p) {
+            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p)])
+        } else {
+            let dir = (p as NSString).deletingLastPathComponent
+            if FileManager.default.fileExists(atPath: dir) { NSWorkspace.shared.open(URL(fileURLWithPath: dir)) }
+        }
+    }
+
+    private func downloadSvcPretrain(_ id: String, name: String) {
+        store.busy = true; store.status = "正在下载 SVC 运行组件 \(name)…"; store.statusIsError = false
+        store.downloadName = "pretrain:" + id; store.downloadPct = 0; store.downloadLabel = "准备下载…"
+        ModelTool.run("svc_pretrain_download", ["id": id], onProgress: { pct, label in
+            store.downloadPct = pct; store.downloadLabel = label
+        }) { obj, err in
+            store.busy = false; store.downloadName = ""; store.downloadPct = 0; store.downloadLabel = ""
+            if let o = obj, err.isEmpty {
+                store.report(o["message"] as? String ?? "下载完成", ok: true)
+                store.loadSvcPretrain()
+                svcStore.loaded = false
+            } else {
+                store.report("下载失败：\(err)", ok: false)
+            }
+        }
+    }
+
+    private func downloadSvcTrainPretrain(_ id: String, name: String) {
+        store.busy = true; store.status = "正在下载 SVC 训练底模 \(name)…"; store.statusIsError = false
+        store.downloadName = "trainpretrain:" + id; store.downloadPct = 0; store.downloadLabel = "准备下载…"
+        ModelTool.run("svc_train_pretrain_download", ["id": id], onProgress: { pct, label in
+            store.downloadPct = pct; store.downloadLabel = label
+        }) { obj, err in
+            store.busy = false; store.downloadName = ""; store.downloadPct = 0; store.downloadLabel = ""
+            if let o = obj, err.isEmpty {
+                store.report(o["message"] as? String ?? "下载完成", ok: true)
+                store.loadSvcTrainPretrain()
+                svcStore.loaded = false
+            } else {
+                store.report("下载失败：\(err)", ok: false)
+            }
+        }
     }
 }
 

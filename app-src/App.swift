@@ -498,7 +498,7 @@ struct SkyMSApp: App {
                     Button("模型管理") { NotificationCenter.default.post(name: .skyMSGoPage, object: 6) }.keyboardShortcut("7", modifiers: .command)
                     Divider()
                     Button("小工具") { NotificationCenter.default.post(name: .skyMSGoPage, object: 3) }.keyboardShortcut("8", modifiers: .command)
-                    Button("环境") { NotificationCenter.default.post(name: .skyMSGoPage, object: 7) }.keyboardShortcut("9", modifiers: .command)
+                    Button("环境依赖") { NotificationCenter.default.post(name: .skyMSGoPage, object: 7) }.keyboardShortcut("9", modifiers: .command)
                 }
             }
         MenuBarExtra {
@@ -540,7 +540,7 @@ struct ContentView: View {
         ]),
         ("其他", [
             SkyMSPageInfo(id: 3, title: "小工具", sub: "智能音频切片", icon: "wrench.and.screwdriver"),
-            SkyMSPageInfo(id: 7, title: "环境", sub: "运行状态与发布页", icon: "cpu")
+            SkyMSPageInfo(id: 7, title: "环境依赖", sub: "运行环境 · SVC 依赖", icon: "cpu")
         ])
     ]
 

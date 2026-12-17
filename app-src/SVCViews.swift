@@ -12,9 +12,9 @@ final class SVCStore: ObservableObject {
     @Published var devices: [[String: String]] = [["value": "Auto", "label": "自动选择"], ["value": "cpu", "label": "CPU"]]
     @Published var loaded = false
 
-    func refresh(_ backend: Backend, secondMode: Bool, includeDevices: Bool = false, force: Bool = false, done: (() -> Void)? = nil) {
+    func refresh(_ backend: Backend, includeDevices: Bool = false, force: Bool = false, done: (() -> Void)? = nil) {
         if loaded && !force { done?(); return }
-        let payload = bridgeJSON(["name": "list_files", "mode": secondMode ? "second" : "work", "devices": includeDevices])
+        let payload = bridgeJSON(["name": "list_files", "mode": "both", "devices": includeDevices])
         backend.run("./svc-macos", [ROOT + "/app-src/svc_bridge.py", "tool", payload]) { _ in
             if let d = backend.lastObj as? [String: Any] {
                 self.models = d["models"] as? [String] ?? []
@@ -41,7 +41,6 @@ func bridgeJSON(_ dict: [String: Any]) -> String {
 struct SVCInferView: View {
     @EnvironmentObject var backend: Backend
     @EnvironmentObject var store: SVCStore
-    @AppStorage("svc.second_mode") var secondMode = true
     @AppStorage("svc.model") var model = ""
     @AppStorage("svc.config") var config = ""
     @State var modelEncoder = "—"
@@ -250,9 +249,7 @@ struct SVCInferView: View {
                 .padding(.top, 12)
                 .padding(.bottom, 24)
             }
-            .skyMSPageHeader(title: "歌声转换", sub: secondMode ? "独立目录模式 · 模型/配置读取自 ./models" : "工作目录模式 · ./logs/44k 与 ./configs", icon: "music.note") {
-                Toggle("独立目录模式", isOn: $secondMode).toggleStyle(.switch).controlSize(.small)
-                    .onChange(of: secondMode) { refreshAndDefaults(force: true) }
+            .skyMSPageHeader(title: "歌声转换", sub: "自动读取 models 与 logs/44k、configs 中的模型和配置", icon: "music.note") {
                 Button("开始转换") { infer() }.buttonStyle(SkyMSPrimaryButtonStyle()).disabled(backend.running || inputs.isEmpty || model.isEmpty)
                 SkyMSRefreshButton(help: "刷新模型与选项") { refreshAndDefaults(force: false) }
                     .disabled(backend.running)
@@ -277,7 +274,7 @@ struct SVCInferView: View {
         return result.sorted()
     }
     func refreshAndDefaults(force: Bool) {
-        store.refresh(backend, secondMode: secondMode, includeDevices: true, force: force) {
+        store.refresh(backend, includeDevices: true, force: force) {
             if force || model.isEmpty || !store.models.contains(model) {
                 pickDefaultModel()
             } else if !config.isEmpty && !store.configs.contains(config) {
@@ -292,7 +289,6 @@ struct SVCInferView: View {
         }
     }
     func resetDefaults() {
-        secondMode = true
         model = ""; config = ""; diffModel = ""; diffConfig = ""; cluster = ""
         vocoder = "nsf_hifigan_finetuned"; spk = "xixi"
         f0p = "rmvpe"; autoF0 = false; trans = "0"; crThreshold = "0.05"; clusterRatio = "0"
@@ -304,23 +300,36 @@ struct SVCInferView: View {
         refreshAndDefaults(force: true)
     }
     func pickDefaultModel() {
-        if secondMode {
-            model = store.models.contains("models/xixi_11600.pth") ? "models/xixi_11600.pth" : (store.models.first ?? "")
-            modelChanged()
+        if store.models.contains("models/xixi_11600.pth") {
+            model = "models/xixi_11600.pth"
+        } else if let firstModel = store.models.first(where: { $0.hasPrefix("models/") }) {
+            model = firstModel
         } else {
-            model = store.models.contains("logs/44k/G_10400.pth") ? "logs/44k/G_10400.pth" : (store.models.last ?? "")
-            if store.configs.contains("configs/config.json") { config = "configs/config.json" }
+            model = store.models.first ?? ""
         }
+        modelChanged()
     }
     func modelChanged() {
-        if secondMode, !model.isEmpty, model.hasSuffix(".pth") {
+        if !model.isEmpty, model.hasSuffix(".pth") {
             let wanted = String(model.dropLast(4)) + ".json"
-            config = store.configs.contains(wanted) ? wanted : ""
+            if store.configs.contains(wanted) {
+                config = wanted
+            } else if model.hasPrefix("logs/44k/") {
+                if store.configs.contains("configs/config.json") {
+                    config = "configs/config.json"
+                } else if let cfg = store.configs.first(where: { $0.hasPrefix("configs/") && $0.hasSuffix(".json") }) {
+                    config = cfg
+                } else {
+                    config = ""
+                }
+            } else {
+                config = ""
+            }
         }
         loadInfo()
     }
     func diffChanged() {
-        if secondMode, !diffModel.isEmpty, diffModel.hasSuffix(".pt") {
+        if !diffModel.isEmpty, diffModel.hasSuffix(".pt") {
             let base = String(diffModel.dropLast(3))
             if let match = store.diffConfigs.first(where: { $0.hasPrefix(base) || $0 == base + ".yaml" }) { diffConfig = match }
             else if let match = store.diffConfigs.first(where: { ($0 as NSString).lastPathComponent == (base as NSString).lastPathComponent + ".yaml" }) { diffConfig = match }
@@ -523,7 +532,7 @@ struct SVCTrainView: View {
             }
             .skyMSPageHeader(title: "模型训练", sub: "数据集 → 预处理 → 写入配置 → 训练", icon: "brain.head.profile") {
                 SkyMSRefreshButton(help: "刷新模型列表") {
-                    store.refresh(backend, secondMode: true, force: true)
+                    store.refresh(backend, force: true)
                 }
                 .disabled(backend.running)
             }
@@ -531,7 +540,7 @@ struct SVCTrainView: View {
             CompactLog().padding(.horizontal, 24).padding(.bottom, 14)
         }
         .onAppear {
-            if !store.loaded { store.refresh(backend, secondMode: true) }
+            if !store.loaded { store.refresh(backend) }
             DispatchQueue.main.async { NSApp.keyWindow?.makeFirstResponder(nil) }
         }
     }

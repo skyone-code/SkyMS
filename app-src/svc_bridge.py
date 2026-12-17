@@ -193,8 +193,7 @@ def cmd_slice(a):
 def cmd_tool(a):
     name = a.get('name')
     if name == 'list_files':
-        mode = a.get('mode', 'second')
-        second = (mode == 'second')
+        mode = a.get('mode', 'both')
         def ls(dirs, exts):
             out = []
             for d in dirs:
@@ -206,7 +205,7 @@ def cmd_tool(a):
                         if b.startswith('D_') and b != 'G_0.pth': continue
                         out.append(x.replace('\\', '/'))
             return sorted(out)
-        if second:
+        if mode == 'second':
             dirs = {'models': ls(['models'], ['.pth']),
                     'configs': ls(['models'], ['.json']),
                     'diffs': ls(['models/diffusion'], ['.pt']),
@@ -214,7 +213,7 @@ def cmd_tool(a):
                     'clusters': ls(['models'], ['.pt', '.pkl']),
                     'work_models': ls(['logs/44k'], ['.pth']),
                     'work_configs': ls(['configs', 'logs/44k'], ['.json'])}
-        else:
+        elif mode == 'work':
             dirs = {'models': ls(['logs/44k'], ['.pth']),
                     'configs': ls(['configs'], ['.json']),
                     'diffs': ls(['logs/44k/diffusion'], ['.pt']),
@@ -222,6 +221,15 @@ def cmd_tool(a):
                     'clusters': ls(['logs/44k'], ['.pt', '.pkl']),
                     'work_models': ls(['logs/44k'], ['.pth']),
                     'work_configs': ls(['configs'], ['.json'])}
+        else:
+            # 默认混合模式：models 新目录与 logs/44k + configs 旧工作目录一起读取
+            dirs = {'models': ls(['models', 'logs/44k'], ['.pth']),
+                    'configs': ls(['models', 'configs', 'logs/44k'], ['.json']),
+                    'diffs': ls(['models/diffusion', 'logs/44k/diffusion'], ['.pt']),
+                    'diff_configs': ls(['models', 'configs', 'logs/44k'], ['.yaml']),
+                    'clusters': ls(['models', 'logs/44k'], ['.pt', '.pkl']),
+                    'work_models': ls(['logs/44k'], ['.pth']),
+                    'work_configs': ls(['configs', 'logs/44k'], ['.json'])}
         try:
             dirs['vocoders'] = sorted(d for d in os.listdir('pretrain') if os.path.isdir(os.path.join('pretrain', d)) and os.path.isfile(os.path.join('pretrain', d, 'model')) and os.path.isfile(os.path.join('pretrain', d, 'config.json')))
         except Exception:

@@ -73,6 +73,7 @@ final class ModelStore: ObservableObject {
     @Published var svcPretrain: [[String: Any]] = []
     @Published var svcPretrainLoading = false
     @Published var svcPretrainWarning = ""
+    @Published var svcClusters: [[String: Any]] = []
     @Published var svcTrainPretrain: [[String: Any]] = []
     @Published var svcTrainPretrainLoading = false
     @Published var svcTrainPretrainWarning = ""
@@ -99,6 +100,7 @@ final class ModelStore: ObservableObject {
                 self.pymss = (o["pymss"] as? [[String: Any]]) ?? []
                 self.svc = (o["svc"] as? [[String: Any]]) ?? []
                 self.diffusions = (o["diffusions"] as? [[String: Any]]) ?? []
+                self.svcClusters = (o["svc_clusters"] as? [[String: Any]]) ?? []
                 self.lyric = (o["lyric"] as? [[String: Any]]) ?? []
                 self.paths = (o["paths"] as? [String: String]) ?? [:]
                 self.loaded = true
@@ -424,11 +426,6 @@ struct ModelView: View {
                     Text("改词模型").tag("lyric")
                 }.pickerStyle(.segmented).labelsHidden().frame(width: 380)
                 if store.busy { ProgressView().controlSize(.small) }
-                if tab == "svc" {
-                    Button("导入模型…") { showImport = true }
-                        .buttonStyle(SkyMSPrimaryButtonStyle())
-                        .disabled(store.busy)
-                }
                 SkyMSRefreshButton(help: "刷新本地模型列表") { store.refresh() }
                     .disabled(store.busy)
             }
@@ -446,16 +443,12 @@ struct ModelView: View {
             if !store.loaded && !store.localLoading { store.refresh() }
             if tab == "msst" && store.remote.isEmpty && !store.remoteLoading { store.loadRemote() }
             if tab == "svc" && store.svcHub.isEmpty { store.loadSvcHub(q: svcHubQuery) }
-            if store.svcPretrain.isEmpty { store.loadSvcPretrain() }
-            if store.svcTrainPretrain.isEmpty { store.loadSvcTrainPretrain() }
             DispatchQueue.main.async { NSApp.keyWindow?.makeFirstResponder(nil) }
         }
         .onChange(of: tab) {
             selected.removeAll()
             if tab == "msst" && store.remote.isEmpty && !store.remoteLoading { store.loadRemote() }
             if tab == "svc" && store.svcHub.isEmpty { store.loadSvcHub(q: svcHubQuery) }
-            if store.svcPretrain.isEmpty { store.loadSvcPretrain() }
-            if store.svcTrainPretrain.isEmpty { store.loadSvcTrainPretrain() }
             DispatchQueue.main.async { NSApp.keyWindow?.makeFirstResponder(nil) }
         }
         .sheet(isPresented: $showImport) {
@@ -849,184 +842,6 @@ struct ModelView: View {
         }
     }
 
-    var svcPretrainSection: some View {
-        let installedCount = store.svcPretrain.filter { ($0["installed"] as? Bool) == true }.count
-        return SectionBox("本地 SVC 底模 / 运行组件（\(installedCount) / \(store.svcPretrain.count)）", icon: "internaldrive") {
-            Text("推理运行所需的编码器、F0 预测器与声码器；不含训练底模与用户自装音色模型。已有文件会自动识别。")
-                .font(.caption).foregroundColor(.secondary)
-            if store.svcPretrainLoading {
-                HStack(spacing: 6) { ProgressView().controlSize(.small); Text("正在检查 SVC 底模…").font(.caption).foregroundColor(.secondary) }
-                    .padding(.vertical, 4)
-            }
-            if !store.svcPretrainWarning.isEmpty {
-                Text(store.svcPretrainWarning).font(.caption).foregroundColor(.orange)
-            }
-            if store.svcPretrain.isEmpty && !store.svcPretrainLoading {
-                HStack(spacing: 8) {
-                    Text("读取底模清单失败").font(.caption).foregroundColor(.secondary)
-                    Button("重新检查") { store.loadSvcPretrain() }
-                }
-            }
-            if !store.svcPretrain.isEmpty {
-                HStack(spacing: 8) {
-                    Text("底模 / 类别 · 说明").font(.caption).foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: .leading)
-                    Text("状态").font(.caption).foregroundColor(.secondary).frame(width: colStatus, alignment: .leading)
-                    Text("大小").font(.caption).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
-                    Text("操作").font(.caption).foregroundColor(.secondary).frame(width: colAction, alignment: .leading)
-                }.padding(.horizontal, 4)
-                Divider()
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(store.svcPretrain.enumerated()), id: \.offset) { idx, item in
-                        let id = item["id"] as? String ?? ""
-                        let name = item["name"] as? String ?? ""
-                        let cat = item["category_label"] as? String ?? ""
-                        let desc = item["desc"] as? String ?? ""
-                        let file = item["filename"] as? String ?? ""
-                        let size = (item["size"] as? NSNumber)?.int64Value ?? 0
-                        let installed = item["installed"] as? Bool ?? false
-                        let path = item["path"] as? String ?? ""
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack(spacing: 8) {
-                                if multiSelect { selBox("pre:" + id) }
-                                VStack(alignment: .leading, spacing: 2) {
-                                    HStack(spacing: 6) {
-                                        Text(name).font(.callout.weight(.medium)).lineLimit(1)
-                                        if item["required"] as? Bool == true {
-                                            Text("必装").font(.caption.weight(.semibold))
-                                                .padding(.horizontal, 5).padding(.vertical, 1)
-                                                .background(Color.orange.opacity(0.22), in: Capsule())
-                                                .foregroundStyle(.orange)
-                                        }
-                                        Text(cat).font(.caption.weight(.medium))
-                                            .padding(.horizontal, 5).padding(.vertical, 1)
-                                            .background(Color.accentColor.opacity(0.14), in: Capsule())
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    Text(desc).font(.caption).foregroundColor(.secondary).lineLimit(1).truncationMode(.tail)
-                                        .help(desc)
-                                    Text(file).font(.caption).foregroundColor(.secondary.opacity(0.8)).lineLimit(1).truncationMode(.middle)
-                                }.frame(maxWidth: .infinity, alignment: .leading)
-                                Text(installed ? "已安装" : "未安装")
-                                    .font(.subheadline)
-                                    .foregroundColor(installed ? .green : .orange)
-                                    .frame(width: colStatus, alignment: .leading)
-                                Text(bytesText(size)).font(.subheadline).foregroundColor(.secondary)
-                                    .frame(width: colSize, alignment: .leading)
-                                HStack(spacing: 4) {
-                                    if !installed {
-                                        Button("下载") { downloadSvcPretrain(id, name: name) }.disabled(store.busy)
-                                    } else {
-                                        Button("访达") { reveal(path) }
-                                    }
-                                }
-                                .font(.subheadline).controlSize(.small)
-                                .frame(width: colAction, alignment: .leading)
-                            }
-                            if store.downloadName == "pretrain:" + id && store.busy {
-                                HStack(spacing: 6) {
-                                    ProgressView(value: min(100, max(0, store.downloadPct)), total: 100).frame(width: 220)
-                                    Text(store.downloadLabel.isEmpty ? String(format: "%.0f%%", store.downloadPct) : store.downloadLabel)
-                                        .font(.caption).foregroundColor(.secondary).lineLimit(1)
-                                }
-                            }
-                        }
-                        .padding(.vertical, 5).padding(.horizontal, 4)
-                        .background(rowHighlight("pre:" + id))
-                        if idx < store.svcPretrain.count - 1 { Divider() }
-                    }
-                }
-            }
-        }
-    }
-
-    var svcTrainPretrainSection: some View {
-        let installedCount = store.svcTrainPretrain.filter { ($0["installed"] as? Bool) == true }.count
-        return SectionBox("本地 SVC 训练底模（\(installedCount) / \(store.svcTrainPretrain.count)）", icon: "internaldrive") {
-            HStack(alignment: .top, spacing: 12) {
-                Text("So-VITS 与扩散模型训练用的预训练底模（G_0.pth / D_0.pth / model_0.pt）；安装到 pre_trained_model，与训练页自动装载路径一致。")
-                    .font(.caption).foregroundColor(.secondary)
-                Spacer(minLength: 8)
-                modelDirButton
-            }
-            if store.svcTrainPretrainLoading {
-                HStack(spacing: 6) { ProgressView().controlSize(.small); Text("正在检查 SVC 训练底模…").font(.caption).foregroundColor(.secondary) }
-                    .padding(.vertical, 4)
-            }
-            if !store.svcTrainPretrainWarning.isEmpty {
-                Text(store.svcTrainPretrainWarning).font(.caption).foregroundColor(.orange)
-            }
-            if store.svcTrainPretrain.isEmpty && !store.svcTrainPretrainLoading {
-                HStack(spacing: 8) {
-                    Text("读取训练底模清单失败").font(.caption).foregroundColor(.secondary)
-                    Button("重新检查") { store.loadSvcTrainPretrain() }
-                }
-            }
-            if !store.svcTrainPretrain.isEmpty {
-                HStack(spacing: 8) {
-                    Text("训练底模 / 类别 · 说明").font(.caption).foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: .leading)
-                    Text("状态").font(.caption).foregroundColor(.secondary).frame(width: colStatus, alignment: .leading)
-                    Text("大小").font(.caption).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
-                    Text("操作").font(.caption).foregroundColor(.secondary).frame(width: colAction, alignment: .leading)
-                }.padding(.horizontal, 4)
-                Divider()
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(store.svcTrainPretrain.enumerated()), id: \.offset) { idx, item in
-                        let id = item["id"] as? String ?? ""
-                        let name = item["name"] as? String ?? ""
-                        let cat = item["category_label"] as? String ?? ""
-                        let desc = item["desc"] as? String ?? ""
-                        let file = item["filename"] as? String ?? ""
-                        let size = (item["size"] as? NSNumber)?.int64Value ?? 0
-                        let installed = item["installed"] as? Bool ?? false
-                        let path = item["path"] as? String ?? ""
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack(spacing: 8) {
-                                if multiSelect { selBox("tpre:" + id) }
-                                VStack(alignment: .leading, spacing: 2) {
-                                    HStack(spacing: 6) {
-                                        Text(name).font(.callout.weight(.medium)).lineLimit(1)
-                                        Text(cat).font(.caption.weight(.medium))
-                                            .padding(.horizontal, 5).padding(.vertical, 1)
-                                            .background(Color.teal.opacity(0.18), in: Capsule())
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    Text(desc).font(.caption).foregroundColor(.secondary).lineLimit(1).truncationMode(.tail)
-                                        .help(desc)
-                                    Text(file).font(.caption).foregroundColor(.secondary.opacity(0.8)).lineLimit(1).truncationMode(.middle)
-                                }.frame(maxWidth: .infinity, alignment: .leading)
-                                Text(installed ? "已安装" : "未安装")
-                                    .font(.subheadline)
-                                    .foregroundColor(installed ? .green : .orange)
-                                    .frame(width: colStatus, alignment: .leading)
-                                Text(bytesText(size)).font(.subheadline).foregroundColor(.secondary)
-                                    .frame(width: colSize, alignment: .leading)
-                                HStack(spacing: 4) {
-                                    if !installed {
-                                        Button("下载") { downloadSvcTrainPretrain(id, name: name) }.disabled(store.busy)
-                                    } else {
-                                        Button("访达") { reveal(path) }
-                                    }
-                                }
-                                .font(.subheadline).controlSize(.small)
-                                .frame(width: colAction, alignment: .leading)
-                            }
-                            if store.downloadName == "trainpretrain:" + id && store.busy {
-                                HStack(spacing: 6) {
-                                    ProgressView(value: min(100, max(0, store.downloadPct)), total: 100).frame(width: 220)
-                                    Text(store.downloadLabel.isEmpty ? String(format: "%.0f%%", store.downloadPct) : store.downloadLabel)
-                                        .font(.caption).foregroundColor(.secondary).lineLimit(1)
-                                }
-                            }
-                        }
-                        .padding(.vertical, 5).padding(.horizontal, 4)
-                        .background(rowHighlight("tpre:" + id))
-                        if idx < store.svcTrainPretrain.count - 1 { Divider() }
-                    }
-                }
-            }
-        }
-    }
-
     var lyricSection: some View {
         let installedCount = store.lyric.filter { ($0["installed"] as? Bool) == true }.count
         return SectionBox("本地改词模型 / 运行组件（\(installedCount) / \(store.lyric.count)）", icon: "internaldrive") {
@@ -1127,90 +942,156 @@ struct ModelView: View {
     }
 
     var svcSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            svcTrainPretrainSection
-            svcPretrainSection
-            SectionBox("本地 SVC 推理模型（\(store.svc.count)）", icon: "internaldrive") {
-                HStack(spacing: 8) {
-                    Text("模型 / 配置文件").font(.caption).foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: .leading)
-                    Text("配置").font(.caption).foregroundColor(.secondary).frame(width: colStatus, alignment: .leading)
-                    Text("大小").font(.caption).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
-                    Text("操作").font(.caption).foregroundColor(.secondary).frame(width: colAction, alignment: .leading)
-                }.padding(.horizontal, 4)
-                Divider()
-                if store.svc.isEmpty {
-                    Text(store.loaded ? "models 目录中没有 .pth 模型" : "正在读取模型…").font(.caption).foregroundColor(.secondary).padding(.vertical, 12)
-                }
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(store.svc.enumerated()), id: \.offset) { idx, item in
-                        let name = item["name"] as? String ?? ""
-                        let cfg = item["config"] as? String ?? ""
-                        let size = (item["size"] as? NSNumber)?.int64Value ?? 0
-                        let path = item["path"] as? String ?? ""
-                        HStack(spacing: 8) {
-                            if multiSelect { selBox("svc:" + name) }
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(name).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
-                                Text(cfg.isEmpty ? "缺少同名 .json 配置" : "models/\(name) + models/\(cfg)")
-                                    .font(.caption).foregroundColor(.secondary).lineLimit(1)
-                            }.frame(maxWidth: .infinity, alignment: .leading)
-                            Text(cfg.isEmpty ? "缺配置" : "完整").font(.subheadline).foregroundColor(cfg.isEmpty ? .orange : .green)
-                                .frame(width: colStatus, alignment: .leading)
-                            Text(bytesText(size)).font(.subheadline).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
-                            HStack(spacing: 4) {
-                                Button("导出") { exportSVC(name) }.disabled(store.busy)
-                                Button("访达") { reveal(path) }
-                                Button("删除") { askDelete(engine: "svc", name: name, extra: "同名 .json 配置文件也会一并移入废纸篓。") }.tint(.red)
-                            }
-                            .font(.subheadline).controlSize(.small)
-                            .frame(width: colAction, alignment: .leading)
+        let total = store.svc.count + store.diffusions.count + store.svcClusters.count
+        return SectionBox("本地 SVC 模型（\(total)）", icon: "internaldrive") {
+            HStack(alignment: .top, spacing: 12) {
+                Text("推理模型（.pth + .json）、扩散模型（diffusion .pt + .yaml）与聚类/检索模型（.pt / .pkl）都属于 SVC 模型的组成与扩展，统一在这里管理。")
+                    .font(.caption).foregroundColor(.secondary)
+                Spacer(minLength: 8)
+                modelDirButton
+                Button("导入模型…") { showImport = true }
+                    .buttonStyle(SkyMSPrimaryButtonStyle())
+                    .disabled(store.busy)
+            }
+
+            // —— 推理模型 ——
+            HStack(spacing: 8) {
+                Text("推理模型（\(store.svc.count)）").font(.callout.weight(.semibold))
+                Text("SoVITS · .pth + .json").font(.caption).foregroundColor(.secondary)
+                Spacer()
+            }
+            HStack(spacing: 8) {
+                Text("模型 / 配置文件").font(.caption).foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                Text("配置").font(.caption).foregroundColor(.secondary).frame(width: colStatus, alignment: .leading)
+                Text("大小").font(.caption).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
+                Text("操作").font(.caption).foregroundColor(.secondary).frame(width: colAction, alignment: .leading)
+            }.padding(.horizontal, 4)
+            Divider()
+            if store.svc.isEmpty {
+                Text(store.loaded ? "models 目录中没有 .pth 推理模型" : "正在读取模型…").font(.caption).foregroundColor(.secondary).padding(.vertical, 8)
+            }
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(store.svc.enumerated()), id: \.offset) { idx, item in
+                    let name = item["name"] as? String ?? ""
+                    let cfg = item["config"] as? String ?? ""
+                    let size = (item["size"] as? NSNumber)?.int64Value ?? 0
+                    let path = item["path"] as? String ?? ""
+                    HStack(spacing: 8) {
+                        if multiSelect { selBox("svc:" + name) }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(name).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                            Text(cfg.isEmpty ? "缺少同名 .json 配置" : "models/\(name) + models/\(cfg)")
+                                .font(.caption).foregroundColor(.secondary).lineLimit(1)
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                        Text(cfg.isEmpty ? "缺配置" : "完整").font(.subheadline).foregroundColor(cfg.isEmpty ? .orange : .green)
+                            .frame(width: colStatus, alignment: .leading)
+                        Text(bytesText(size)).font(.subheadline).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
+                        HStack(spacing: 4) {
+                            Button("导出") { exportSVC(name) }.disabled(store.busy)
+                            Button("访达") { reveal(path) }
+                            Button("删除") { askDelete(engine: "svc", name: name, extra: "同名 .json 配置文件也会一并移入废纸篓。") }.tint(.red)
                         }
-                        .padding(.vertical, 6).padding(.horizontal, 4)
-                        .background(rowHighlight("svc:" + name))
-                        if idx < store.svc.count - 1 { Divider() }
+                        .font(.subheadline).controlSize(.small)
+                        .frame(width: colAction, alignment: .leading)
                     }
+                    .padding(.vertical, 6).padding(.horizontal, 4)
+                    .background(rowHighlight("svc:" + name))
+                    if idx < store.svc.count - 1 { Divider() }
                 }
             }
 
-            SectionBox("本地 SVC 扩散模型（\(store.diffusions.count)）", icon: "internaldrive") {
-                HStack(spacing: 8) {
-                    Text("扩散模型 / 配置文件").font(.caption).foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: .leading)
-                    Text("配置").font(.caption).foregroundColor(.secondary).frame(width: colStatus, alignment: .leading)
-                    Text("大小").font(.caption).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
-                    Text("操作").font(.caption).foregroundColor(.secondary).frame(width: colAction, alignment: .leading)
-                }.padding(.horizontal, 4)
-                Divider()
-                if store.diffusions.isEmpty {
-                    Text(store.loaded ? "models/diffusion 目录中没有 .pt 模型" : "正在读取模型…").font(.caption).foregroundColor(.secondary).padding(.vertical, 12)
-                }
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(store.diffusions.enumerated()), id: \.offset) { idx, item in
-                        let name = item["name"] as? String ?? ""
-                        let cfg = item["config"] as? String ?? ""
-                        let size = (item["size"] as? NSNumber)?.int64Value ?? 0
-                        let path = item["path"] as? String ?? ""
-                        HStack(spacing: 8) {
-                            if multiSelect { selBox("diff:" + name) }
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(name).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
-                                Text(cfg.isEmpty ? "缺少同名 .yaml 配置" : "models/diffusion/\(name) + models/\(cfg)")
-                                    .font(.caption).foregroundColor(.secondary).lineLimit(1)
-                            }.frame(maxWidth: .infinity, alignment: .leading)
-                            Text(cfg.isEmpty ? "缺配置" : "完整").font(.subheadline).foregroundColor(cfg.isEmpty ? .orange : .green)
-                                .frame(width: colStatus, alignment: .leading)
-                            Text(bytesText(size)).font(.subheadline).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
-                            HStack(spacing: 4) {
-                                Button("导出") { exportDiff(name) }.disabled(store.busy)
-                                Button("访达") { reveal(path) }
-                                Button("删除") { askDelete(engine: "diff", name: name, extra: "对应 .yaml 配置文件也会一并移入废纸篓。") }.tint(.red)
-                            }
-                            .font(.subheadline).controlSize(.small)
-                            .frame(width: colAction, alignment: .leading)
+            Divider().padding(.vertical, 2)
+
+            // —— 扩散模型 ——
+            HStack(spacing: 8) {
+                Text("扩散模型（\(store.diffusions.count)）").font(.callout.weight(.semibold))
+                Text("浅扩散 / 全扩散扩展 · .pt + .yaml").font(.caption).foregroundColor(.secondary)
+                Spacer()
+            }
+            HStack(spacing: 8) {
+                Text("扩散模型 / 配置文件").font(.caption).foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                Text("配置").font(.caption).foregroundColor(.secondary).frame(width: colStatus, alignment: .leading)
+                Text("大小").font(.caption).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
+                Text("操作").font(.caption).foregroundColor(.secondary).frame(width: colAction, alignment: .leading)
+            }.padding(.horizontal, 4)
+            Divider()
+            if store.diffusions.isEmpty {
+                Text(store.loaded ? "models/diffusion 目录中没有 .pt 扩散模型" : "正在读取模型…").font(.caption).foregroundColor(.secondary).padding(.vertical, 8)
+            }
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(store.diffusions.enumerated()), id: \.offset) { idx, item in
+                    let name = item["name"] as? String ?? ""
+                    let cfg = item["config"] as? String ?? ""
+                    let size = (item["size"] as? NSNumber)?.int64Value ?? 0
+                    let path = item["path"] as? String ?? ""
+                    HStack(spacing: 8) {
+                        if multiSelect { selBox("diff:" + name) }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(name).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                            Text(cfg.isEmpty ? "缺少同名 .yaml 配置" : "models/diffusion/\(name) + models/\(cfg)")
+                                .font(.caption).foregroundColor(.secondary).lineLimit(1)
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                        Text(cfg.isEmpty ? "缺配置" : "完整").font(.subheadline).foregroundColor(cfg.isEmpty ? .orange : .green)
+                            .frame(width: colStatus, alignment: .leading)
+                        Text(bytesText(size)).font(.subheadline).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
+                        HStack(spacing: 4) {
+                            Button("导出") { exportDiff(name) }.disabled(store.busy)
+                            Button("访达") { reveal(path) }
+                            Button("删除") { askDelete(engine: "diff", name: name, extra: "对应 .yaml 配置文件也会一并移入废纸篓。") }.tint(.red)
                         }
-                        .padding(.vertical, 6).padding(.horizontal, 4)
-                        .background(rowHighlight("diff:" + name))
-                        if idx < store.diffusions.count - 1 { Divider() }
+                        .font(.subheadline).controlSize(.small)
+                        .frame(width: colAction, alignment: .leading)
                     }
+                    .padding(.vertical, 6).padding(.horizontal, 4)
+                    .background(rowHighlight("diff:" + name))
+                    if idx < store.diffusions.count - 1 { Divider() }
+                }
+            }
+
+            Divider().padding(.vertical, 2)
+
+            // —— 聚类 / 检索模型 ——
+            HStack(spacing: 8) {
+                Text("聚类 / 检索模型（\(store.svcClusters.count)）").font(.callout.weight(.semibold))
+                Text("特征聚类 / 检索扩展 · .pt / .pkl").font(.caption).foregroundColor(.secondary)
+                Spacer()
+            }
+            HStack(spacing: 8) {
+                Text("模型").font(.caption).foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                Text("格式").font(.caption).foregroundColor(.secondary).frame(width: colStatus, alignment: .leading)
+                Text("大小").font(.caption).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
+                Text("操作").font(.caption).foregroundColor(.secondary).frame(width: colAction, alignment: .leading)
+            }.padding(.horizontal, 4)
+            Divider()
+            if store.svcClusters.isEmpty {
+                Text(store.loaded ? "models 目录中没有聚类 / 检索模型（.pt / .pkl）" : "正在读取模型…").font(.caption).foregroundColor(.secondary).padding(.vertical, 8)
+            }
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(store.svcClusters.enumerated()), id: \.offset) { idx, item in
+                    let name = item["name"] as? String ?? ""
+                    let size = (item["size"] as? NSNumber)?.int64Value ?? 0
+                    let path = item["path"] as? String ?? ""
+                    let ext = (name as NSString).pathExtension.uppercased()
+                    HStack(spacing: 8) {
+                        if multiSelect { selBox("cluster:" + name) }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(name).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                            Text("models/\(name)").font(.caption).foregroundColor(.secondary).lineLimit(1)
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                        Text(ext.isEmpty ? "—" : ext).font(.subheadline).foregroundColor(.secondary)
+                            .frame(width: colStatus, alignment: .leading)
+                        Text(bytesText(size)).font(.subheadline).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
+                        HStack(spacing: 4) {
+                            Button("导出") { exportCluster(name) }.disabled(store.busy)
+                            Button("访达") { reveal(path) }
+                            Button("删除") { askDelete(engine: "cluster", name: name, extra: "聚类模型文件会移入废纸篓。") }.tint(.red)
+                        }
+                        .font(.subheadline).controlSize(.small)
+                        .frame(width: colAction, alignment: .leading)
+                    }
+                    .padding(.vertical, 6).padding(.horizontal, 4)
+                    .background(rowHighlight("cluster:" + name))
+                    if idx < store.svcClusters.count - 1 { Divider() }
                 }
             }
         }
@@ -1299,6 +1180,7 @@ struct ModelView: View {
         out += store.svcPretrain.map { "pre:" + ($0["id"] as? String ?? "") }
         out += store.svc.map { "svc:" + ($0["name"] as? String ?? "") }
         out += store.diffusions.map { "diff:" + ($0["name"] as? String ?? "") }
+        out += store.svcClusters.map { "cluster:" + ($0["name"] as? String ?? "") }
         out += svcHubFiltered.map { "hub:" + ($0["repo_id"] as? String ?? "") + "::" + ($0["name"] as? String ?? "") }
         return out.filter { !$0.hasSuffix(":") }
     }
@@ -1312,6 +1194,8 @@ struct ModelView: View {
                 out.append(("svc", String(key.dropFirst(4))))
             } else if key.hasPrefix("diff:") {
                 out.append(("diff", String(key.dropFirst(5))))
+            } else if key.hasPrefix("cluster:") {
+                out.append(("cluster", String(key.dropFirst(8))))
             } else if key.hasPrefix("pymss:") {
                 let n = String(key.dropFirst(6))
                 if store.pymss.contains(where: { ($0["name"] as? String) == n && (($0["installed"] as? Bool) ?? false) }) {
@@ -1378,6 +1262,8 @@ struct ModelView: View {
                 out.append(("svc_export", String(key.dropFirst(4))))
             } else if key.hasPrefix("diff:") {
                 out.append(("diff_export", String(key.dropFirst(5))))
+            } else if key.hasPrefix("cluster:") {
+                out.append(("cluster_export", String(key.dropFirst(8))))
             } else if key.hasPrefix("lyric:") {
                 let id = String(key.dropFirst(6))
                 if store.lyric.contains(where: { ($0["id"] as? String) == id && (($0["installed"] as? Bool) ?? false) }) {
@@ -1482,6 +1368,7 @@ struct ModelView: View {
         case "pymss": cmd = "pymss_delete"; payload = ["name": it.name]
         case "svc": cmd = "svc_delete"; payload = ["model": it.name]
         case "lyric": cmd = "lyric_delete"; payload = ["id": it.name]
+        case "cluster": cmd = "cluster_delete"; payload = ["model": it.name]
         default: cmd = "diff_delete"; payload = ["model": it.name]
         }
         store.busy = true; store.statusIsError = false
@@ -1508,6 +1395,7 @@ struct ModelView: View {
         case "pymss": cmd = "pymss_delete"; payload = ["name": item.name]
         case "svc": cmd = "svc_delete"; payload = ["model": item.name]
         case "lyric": cmd = "lyric_delete"; payload = ["id": item.name]
+        case "cluster": cmd = "cluster_delete"; payload = ["model": item.name]
         default: cmd = "diff_delete"; payload = ["model": item.name]
         }
         store.busy = true; store.status = "正在删除 \(item.name)…"; store.statusIsError = false
@@ -1526,6 +1414,7 @@ struct ModelView: View {
     func exportMSST(_ name: String) { exportCmd("msst_export", name) }
     func exportSVC(_ name: String) { exportCmd("svc_export", name) }
     func exportDiff(_ name: String) { exportCmd("diff_export", name) }
+    func exportCluster(_ name: String) { exportCmd("cluster_export", name) }
 
     func exportCmd(_ cmd: String, _ name: String) {
         guard let dest = pickFolder() else { return }
@@ -1645,7 +1534,7 @@ struct ModelView: View {
     func refreshSharedStores() {
         msstStore.load(force: true)
         if !backend.running {
-            svcStore.refresh(backend, secondMode: true, force: true)
+            svcStore.refresh(backend, force: true)
         }
     }
 }

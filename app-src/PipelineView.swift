@@ -146,7 +146,7 @@ struct PipelineView: View {
                     .disabled(backend.running || audio.isEmpty)
                 SkyMSRefreshButton(help: "刷新模型") {
                     msstStore.load(force: true)
-                    svcStore.refresh(backend, secondMode: true, force: true)
+                    svcStore.refresh(backend, force: true)
                 }
                 .disabled(backend.running)
             }
@@ -165,7 +165,7 @@ struct PipelineView: View {
                 if msstStore.kara["mel_band_roformer_karaoke_becruily.ckpt"] != nil { karaModel = "mel_band_roformer_karaoke_becruily.ckpt" }
                 else if let f = msstStore.kara.keys.sorted().first { karaModel = f }
             }
-            if !svcStore.loaded { svcStore.refresh(backend, secondMode: true, includeDevices: false) }
+            if !svcStore.loaded { svcStore.refresh(backend, includeDevices: false) }
             DispatchQueue.main.async { NSApp.keyWindow?.makeFirstResponder(nil) }
         }
         .onChange(of: appState.pendingPipelineInput) { _, v in

@@ -1375,11 +1375,31 @@ def list_all():
                 "path": p,
             })
 
+    cluster_items = []
+    if os.path.isdir(SVC_MODELS):
+        for fn in sorted(os.listdir(SVC_MODELS)):
+            low = fn.lower()
+            if not (low.endswith(".pt") or low.endswith(".pkl")):
+                continue
+            p = os.path.join(SVC_MODELS, fn)
+            if not os.path.isfile(p):
+                continue
+            cluster_items.append({
+                "id": fn,
+                "engine": "svc_cluster",
+                "name": fn,
+                "stem": os.path.splitext(fn)[0],
+                "size": fsize(p),
+                "exists": True,
+                "path": p,
+            })
+
     return {
         "msst": items,
         "pymss": pymss_list(),
         "svc": svc_items,
         "diffusions": diff_items,
+        "svc_clusters": cluster_items,
         "lyric": lyric_list(),
         "paths": {
             "msst_pretrain": MSST_PRETRAIN,
@@ -1674,6 +1694,39 @@ def diff_delete(a):
     return {"ok": True, "message": f"已删除扩散模型：{model}（文件已移到废纸篓）"}
 
 
+def cluster_export(a):
+    model = a.get("model", "")
+    dest = a.get("dest", "")
+    if not model or not dest:
+        raise RuntimeError("缺少聚类模型或导出目录")
+    low = model.lower()
+    if not (low.endswith(".pt") or low.endswith(".pkl")):
+        raise RuntimeError("无效的聚类模型")
+    p = os.path.join(SVC_MODELS, model)
+    if not os.path.isfile(p):
+        raise RuntimeError(f"找不到聚类模型：{model}")
+    stem = os.path.splitext(model)[0]
+    os.makedirs(dest, exist_ok=True)
+    out_zip = unique_path(dest, stem + "_cluster.zip")
+    meta = {"engine": "cluster", "name": model, "weight": model}
+    with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_STORED) as zf:
+        zf.write(p, model)
+        _zip_write_text(zf, "metadata.json", json.dumps(meta, ensure_ascii=False, indent=2))
+    return {"ok": True, "message": f"已导出模型包：{out_zip}", "path": out_zip}
+
+
+def cluster_delete(a):
+    model = a.get("model", "")
+    low = model.lower()
+    if not model or not (low.endswith(".pt") or low.endswith(".pkl")):
+        raise RuntimeError("无效的聚类模型")
+    p = os.path.join(SVC_MODELS, model)
+    if not os.path.isfile(p):
+        raise RuntimeError(f"聚类模型不存在：{model}")
+    trash_file(p)
+    return {"ok": True, "message": f"已删除聚类模型：{model}（文件已移到废纸篓）"}
+
+
 def _safe_extract_zip(zf, dest):
     for info in zf.infolist():
         name = info.filename.replace("\\", "/")
@@ -1869,6 +1922,10 @@ def main():
             res = diff_export(o)
         elif cmd == "diff_delete":
             res = diff_delete(o)
+        elif cmd == "cluster_export":
+            res = cluster_export(o)
+        elif cmd == "cluster_delete":
+            res = cluster_delete(o)
         elif cmd == "zip_import":
             res = zip_import(o)
         elif cmd == "lyric_download":
