@@ -94,31 +94,10 @@ struct MSSTView: View {
     var rootIsDefault: Bool { storeRootResolved == MSST_OUTPUT_DIR }
     var outputRootURL: URL { URL(fileURLWithPath: storeRootResolved) }
 
-    private var quickActionsRow: some View {
-        HStack(spacing: 8) {
-            if engine == "msst" {
-                if !lastStore.isEmpty { OpenPathButton(path: lastStore, title: "打开输出目录") }
-                Button("配置编辑器…") { showEditor = true }
-                Button("加载预设…") { loadPreset() }
-                Button("保存预设…") { savePreset() }
-                Button("归档结果") {
-                    backend.run("./SkyMS-Python", [ROOT + "/app-src/msst_bridge.py", "archive", bridgeJSON(["store_root": storeRootResolved, "archive_dir": MSST_ARCHIVE_DIR])])
-                }.disabled(backend.running)
-            } else if !pymssLastDir.isEmpty {
-                OpenPathButton(path: pymssLastDir, title: "打开输出目录")
-            }
-            Spacer(minLength: 0)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    if engine == "msst" || !pymssLastDir.isEmpty {
-                        quickActionsRow
-                    }
                     if engine == "msst" {
                     VStack(spacing: 10) {
                         SectionBox("输入与输出") {
@@ -168,11 +147,22 @@ struct MSSTView: View {
                         }
                         Divider()
                         HStack(spacing: 8) {
+                            Text("预设与编辑").font(.callout).foregroundColor(.secondary).frame(width: 128, alignment: .leading)
+                            Button("配置编辑器…") { showEditor = true }
+                            Button("加载预设…") { loadPreset() }
+                            Button("保存预设…") { savePreset() }
+                            Spacer(minLength: 8)
+                        }
+                        Divider()
+                        HStack(spacing: 8) {
                             Text("恢复默认会重置输出目录、推理选项与四级模型槽位")
                                 .font(.caption).foregroundColor(.secondary)
                             Spacer(minLength: 8)
                             Button("恢复默认参数") { resetDefaults() }
                                 .help("恢复 MSST / PyMSS 默认参数并清除记忆")
+                            Button("归档结果") {
+                                backend.run("./SkyMS-Python", [ROOT + "/app-src/msst_bridge.py", "archive", bridgeJSON(["store_root": storeRootResolved, "archive_dir": MSST_ARCHIVE_DIR])])
+                            }.disabled(backend.running)
                         }
                     }
                 }
@@ -189,6 +179,7 @@ struct MSSTView: View {
                                 TextField("", text: $pymssOut).textFieldStyle(.roundedBorder).frame(width: 340)
                                 Button("选择文件夹…") { if let p = pickFolder(startDir: MSST_OUTPUT_DIR) { pymssOut = p } }
                                 Button("在访达打开") { NSWorkspace.shared.open(pymssOutURL) }
+                                if !pymssLastDir.isEmpty { OpenPathButton(path: pymssLastDir, title: "上次输出") }
                                 Button("恢复默认") { pymssOut = MSST_PYMSS_OUTPUT_DIR }.disabled(pymssOutDefault)
                             }
                             CompactRow("推理选项") {

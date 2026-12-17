@@ -186,6 +186,8 @@ struct ModelView: View {
     @State var msstLocalQuery = ""
     @State var pymssQuery = ""
     @State var pymssCategory = "all"
+    @State var pymssCloudQuery = ""
+    @State var pymssCloudCategory = "all"
     @State var remoteQuery = ""
     @State var remoteCategory = "all"
     @State var onlyMissingRemote = true
@@ -253,10 +255,25 @@ struct ModelView: View {
     var filterOpts: [(String, String)] {
         [("all", "全部分类"), ("vocal", "人声分离"), ("kara", "和声分离"), ("reverb", "混响分离"), ("other", "其他模型")]
     }
-    var pymssCategories: [String] {
+    var pymssLocalAll: [[String: Any]] {
+        store.pymss.filter { ($0["installed"] as? Bool) == true }
+    }
+    var pymssCloudAll: [[String: Any]] {
+        store.pymss.filter { (($0["installed"] as? Bool) ?? false) == false && (($0["supported"] as? Bool) ?? false) }
+    }
+    var pymssLocalCategories: [String] {
         var seen = Set<String>()
         var out: [String] = []
-        for item in store.pymss {
+        for item in pymssLocalAll {
+            let c = item["category_label"] as? String ?? ""
+            if !c.isEmpty && seen.insert(c).inserted { out.append(c) }
+        }
+        return out.sorted()
+    }
+    var pymssCloudCategories: [String] {
+        var seen = Set<String>()
+        var out: [String] = []
+        for item in pymssCloudAll {
             let c = item["category_label"] as? String ?? ""
             if !c.isEmpty && seen.insert(c).inserted { out.append(c) }
         }
@@ -264,8 +281,19 @@ struct ModelView: View {
     }
     var pymssFiltered: [[String: Any]] {
         let q = pymssQuery.trimmingCharacters(in: .whitespaces).lowercased()
-        return store.pymss.filter { item in
+        return pymssLocalAll.filter { item in
             if pymssCategory != "all" && (item["category_label"] as? String ?? "") != pymssCategory { return false }
+            if q.isEmpty { return true }
+            let n = (item["name"] as? String ?? "").lowercased()
+            let c = (item["category_label"] as? String ?? "").lowercased()
+            let t = (item["type"] as? String ?? "").lowercased()
+            return n.contains(q) || c.contains(q) || t.contains(q)
+        }
+    }
+    var pymssCloudFiltered: [[String: Any]] {
+        let q = pymssCloudQuery.trimmingCharacters(in: .whitespaces).lowercased()
+        return pymssCloudAll.filter { item in
+            if pymssCloudCategory != "all" && (item["category_label"] as? String ?? "") != pymssCloudCategory { return false }
             if q.isEmpty { return true }
             let n = (item["name"] as? String ?? "").lowercased()
             let c = (item["category_label"] as? String ?? "").lowercased()
@@ -308,22 +336,25 @@ struct ModelView: View {
         return store.paths["svc_models"] ?? (ROOT + "/engines/svc/models")
     }
 
+    private var modelDirButton: some View {
+        Button {
+            let p = currentPath
+            if FileManager.default.fileExists(atPath: p) { NSWorkspace.shared.open(URL(fileURLWithPath: p)) }
+        } label: {
+            Label("打开模型目录", systemImage: "folder")
+        }
+        .disabled(store.busy)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 8) {
-                        Button {
-                            let p = currentPath
-                            if FileManager.default.fileExists(atPath: p) { NSWorkspace.shared.open(URL(fileURLWithPath: p)) }
-                        } label: {
-                            Label("打开模型目录", systemImage: "folder")
-                        }
-                        .disabled(store.busy)
-                        Spacer(minLength: 8)
                         Text("本地模型与云端列表分开显示")
                             .font(.caption)
                             .foregroundColor(.secondary)
+                        Spacer(minLength: 8)
                         Button {
                             if multiSelect { selected.removeAll() }
                             withAnimation(.easeInOut(duration: 0.15)) { multiSelect.toggle() }
@@ -393,7 +424,7 @@ struct ModelView: View {
                     Text("改词模型").tag("lyric")
                 }.pickerStyle(.segmented).labelsHidden().frame(width: 380)
                 if store.busy { ProgressView().controlSize(.small) }
-                if tab != "pymss" {
+                if tab == "svc" {
                     Button("导入模型…") { showImport = true }
                         .buttonStyle(SkyMSPrimaryButtonStyle())
                         .disabled(store.busy)
@@ -457,6 +488,7 @@ struct ModelView: View {
                     Button("清除筛选") { msstLocalQuery = ""; msstFilter = "all" }
                 }
                 Spacer()
+                modelDirButton
                 Text("范围：仅本地模型").font(.caption).foregroundColor(.secondary)
             }
             HStack(spacing: 8) {
@@ -593,17 +625,25 @@ struct ModelView: View {
     }
 
     var pymssSection: some View {
-        SectionBox("本地 PyMSS 模型（\(pymssFiltered.count) / \(store.pymss.count)）", icon: "internaldrive") {
+        VStack(alignment: .leading, spacing: 10) {
+            pymssLocalSection
+            pymssCloudSection
+        }
+    }
+
+    var pymssLocalSection: some View {
+        SectionBox("本地 PyMSS 模型（\(pymssFiltered.count) / \(pymssLocalAll.count)）", icon: "internaldrive") {
             HStack(spacing: 8) {
                 Image(systemName: "line.3.horizontal.decrease.circle").foregroundStyle(.secondary)
                 TextField("搜索本地 PyMSS 模型…", text: $pymssQuery)
                     .textFieldStyle(.roundedBorder).frame(width: 220)
-                FixedPicker(options: [("all", "本地全部分类")] + pymssCategories.map { ($0, $0) },
+                FixedPicker(options: [("all", "本地全部分类")] + pymssLocalCategories.map { ($0, $0) },
                             selection: $pymssCategory, width: 150)
                 if !pymssQuery.isEmpty || pymssCategory != "all" {
                     Button("清除筛选") { pymssQuery = ""; pymssCategory = "all" }
                 }
                 Spacer()
+                modelDirButton
                 Text("范围：仅本地模型").font(.caption).foregroundColor(.secondary)
             }
             HStack(spacing: 8) {
@@ -613,17 +653,17 @@ struct ModelView: View {
                 Text("操作").font(.caption).foregroundColor(.secondary).frame(width: colAction, alignment: .leading)
             }.padding(.horizontal, 4)
             Divider()
-            if store.pymss.isEmpty {
-                Text(store.loaded ? "没有读到 PyMSS 模型目录" : "正在读取模型…").font(.caption).foregroundColor(.secondary).padding(.vertical, 12)
+            if pymssLocalAll.isEmpty {
+                Text(store.loaded ? "尚未安装 PyMSS 模型，可在下方云端仓库下载" : "正在读取模型…")
+                    .font(.caption).foregroundColor(.secondary).padding(.vertical, 12)
             }
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(pymssFiltered.enumerated()), id: \.offset) { idx, item in
                     let name = item["name"] as? String ?? ""
                     let cat = item["category_label"] as? String ?? ""
                     let type = item["type"] as? String ?? ""
-                    let installed = item["installed"] as? Bool ?? false
                     let shared = item["shared"] as? Bool ?? false
-                    let supported = item["supported"] as? Bool ?? false
+                    let sharedName = item["shared_name"] as? String ?? ""
                     let size = (item["size"] as? NSNumber)?.int64Value ?? 0
                     let path = item["path"] as? String ?? ""
                     VStack(alignment: .leading, spacing: 3) {
@@ -634,19 +674,76 @@ struct ModelView: View {
                                 Text([cat, type].filter { !$0.isEmpty }.joined(separator: " · "))
                                     .font(.caption).foregroundColor(.secondary).lineLimit(1)
                             }.frame(maxWidth: .infinity, alignment: .leading)
-                            Text(!supported ? "不支持" : (installed ? (shared ? "共用" : "已安装") : "未下载"))
+                            Text(shared ? "共用" : "已安装")
                                 .font(.subheadline)
-                                .foregroundColor(!supported ? .secondary : (installed ? .green : .orange))
+                                .foregroundColor(.green)
+                                .frame(width: colStatus, alignment: .leading)
+                                .help(shared && !sharedName.isEmpty ? "与 MSST 共用权重：\(sharedName)" : "已安装到本地模型目录")
+                            Text(bytesText(size)).font(.subheadline).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
+                            HStack(spacing: 4) {
+                                Button("访达") { reveal(path) }
+                                Button("删除") { askDelete(engine: "pymss", name: name, extra: "如果是共用权重，只删除 PyMSS 的链接，不会删除 MSST 的原始权重。") }.tint(.red)
+                            }
+                            .font(.subheadline).controlSize(.small)
+                            .frame(width: colAction, alignment: .leading)
+                        }
+                    }
+                    .padding(.vertical, 5).padding(.horizontal, 4)
+                    .background(rowHighlight("pymss:" + name))
+                    if idx < pymssFiltered.count - 1 { Divider() }
+                }
+            }
+        }
+    }
+
+    var pymssCloudSection: some View {
+        SectionBox("云端仓库 · PyMSS 模型（\(pymssCloudFiltered.count) / \(pymssCloudAll.count)）", icon: "globe") {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("搜索云端 PyMSS 模型…", text: $pymssCloudQuery)
+                    .textFieldStyle(.roundedBorder).frame(width: 220)
+                FixedPicker(options: [("all", "云端全部分类")] + pymssCloudCategories.map { ($0, $0) },
+                            selection: $pymssCloudCategory, width: 150)
+                if !pymssCloudQuery.isEmpty || pymssCloudCategory != "all" {
+                    Button("清除筛选") { pymssCloudQuery = ""; pymssCloudCategory = "all" }
+                }
+                Spacer()
+                Text("范围：仅云端仓库").font(.caption).foregroundColor(.secondary)
+            }
+            HStack(spacing: 8) {
+                Text("模型 / 分类 · 类型").font(.caption).foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                Text("状态").font(.caption).foregroundColor(.secondary).frame(width: colStatus, alignment: .leading)
+                Text("大小").font(.caption).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
+                Text("操作").font(.caption).foregroundColor(.secondary).frame(width: colAction, alignment: .leading)
+            }.padding(.horizontal, 4)
+            Divider()
+            if store.pymss.isEmpty {
+                Text(store.loaded ? "未读到 PyMSS 模型目录" : "正在读取模型…")
+                    .font(.caption).foregroundColor(.secondary).padding(.vertical, 12)
+            } else if pymssCloudFiltered.isEmpty {
+                Text("没有匹配的可下载模型").font(.caption).foregroundColor(.secondary).padding(.vertical, 12)
+            }
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(pymssCloudFiltered.enumerated()), id: \.offset) { idx, item in
+                    let name = item["name"] as? String ?? ""
+                    let cat = item["category_label"] as? String ?? ""
+                    let type = item["type"] as? String ?? ""
+                    let size = (item["size"] as? NSNumber)?.int64Value ?? 0
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 8) {
+                            if multiSelect { selBox("pymssr:" + name) }
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(name).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                                Text([cat, type].filter { !$0.isEmpty }.joined(separator: " · "))
+                                    .font(.caption).foregroundColor(.secondary).lineLimit(1)
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                            Text("未下载")
+                                .font(.subheadline)
+                                .foregroundColor(.orange)
                                 .frame(width: colStatus, alignment: .leading)
                             Text(bytesText(size)).font(.subheadline).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
                             HStack(spacing: 4) {
-                                if !installed && supported {
-                                    Button("下载") { downloadPyMSS(name) }.disabled(store.busy)
-                                }
-                                if installed {
-                                    Button("访达") { reveal(path) }
-                                    Button("删除") { askDelete(engine: "pymss", name: name, extra: "如果是共用权重，只删除 PyMSS 的链接，不会删除 MSST 的原始权重。") }.tint(.red)
-                                }
+                                Button("下载") { downloadPyMSS(name) }.disabled(store.busy)
                             }
                             .font(.subheadline).controlSize(.small)
                             .frame(width: colAction, alignment: .leading)
@@ -660,8 +757,8 @@ struct ModelView: View {
                         }
                     }
                     .padding(.vertical, 5).padding(.horizontal, 4)
-                    .background(rowHighlight("pymss:" + name))
-                    if idx < pymssFiltered.count - 1 { Divider() }
+                    .background(rowHighlight("pymssr:" + name))
+                    if idx < pymssCloudFiltered.count - 1 { Divider() }
                 }
             }
         }
@@ -845,8 +942,12 @@ struct ModelView: View {
     var svcTrainPretrainSection: some View {
         let installedCount = store.svcTrainPretrain.filter { ($0["installed"] as? Bool) == true }.count
         return SectionBox("本地 SVC 训练底模（\(installedCount) / \(store.svcTrainPretrain.count)）", icon: "internaldrive") {
-            Text("So-VITS 与扩散模型训练用的预训练底模（G_0.pth / D_0.pth / model_0.pt）；安装到 pre_trained_model，与训练页自动装载路径一致。")
-                .font(.caption).foregroundColor(.secondary)
+            HStack(alignment: .top, spacing: 12) {
+                Text("So-VITS 与扩散模型训练用的预训练底模（G_0.pth / D_0.pth / model_0.pt）；安装到 pre_trained_model，与训练页自动装载路径一致。")
+                    .font(.caption).foregroundColor(.secondary)
+                Spacer(minLength: 8)
+                modelDirButton
+            }
             if store.svcTrainPretrainLoading {
                 HStack(spacing: 6) { ProgressView().controlSize(.small); Text("正在检查 SVC 训练底模…").font(.caption).foregroundColor(.secondary) }
                     .padding(.vertical, 4)
@@ -929,8 +1030,12 @@ struct ModelView: View {
     var lyricSection: some View {
         let installedCount = store.lyric.filter { ($0["installed"] as? Bool) == true }.count
         return SectionBox("本地改词模型 / 运行组件（\(installedCount) / \(store.lyric.count)）", icon: "internaldrive") {
-            Text("歌曲改词引擎所需的模型与中文 G2P 资源；不随 App 打包，全部存放在用户模型目录，可按组件下载、导入、导出和删除。")
-                .font(.caption).foregroundColor(.secondary)
+            HStack(alignment: .top, spacing: 12) {
+                Text("歌曲改词引擎所需的模型与中文 G2P 资源；不随 App 打包，全部存放在用户模型目录，可按组件下载、导入、导出和删除。")
+                    .font(.caption).foregroundColor(.secondary)
+                Spacer(minLength: 8)
+                modelDirButton
+            }
             if store.lyric.isEmpty && !store.localLoading {
                 HStack(spacing: 8) {
                     Text("读取改词模型清单失败").font(.caption).foregroundColor(.secondary)
@@ -1182,7 +1287,9 @@ struct ModelView: View {
             return a + b
         }
         if tab == "pymss" {
-            return pymssFiltered.map { "pymss:" + ($0["name"] as? String ?? "") }
+            let local = pymssFiltered.map { "pymss:" + ($0["name"] as? String ?? "") }
+            let cloud = pymssCloudFiltered.map { "pymssr:" + ($0["name"] as? String ?? "") }
+            return local + cloud
         }
         if tab == "lyric" {
             return store.lyric.map { "lyric:" + ($0["id"] as? String ?? "") }
@@ -1228,8 +1335,8 @@ struct ModelView: View {
                 if store.remote.contains(where: { ($0["name"] as? String) == n }) {
                     out.append(BatchTask(cmd: "msst_download", payload: ["name": n], key: key, label: n))
                 }
-            } else if key.hasPrefix("pymss:") {
-                let n = String(key.dropFirst(6))
+            } else if key.hasPrefix("pymssr:") {
+                let n = String(key.dropFirst(7))
                 if store.pymss.contains(where: { ($0["name"] as? String) == n && (($0["installed"] as? Bool) ?? false) == false && (($0["supported"] as? Bool) ?? false) }) {
                     out.append(BatchTask(cmd: "pymss_download", payload: ["name": n], key: key, label: n))
                 }

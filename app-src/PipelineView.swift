@@ -64,15 +64,6 @@ struct PipelineView: View {
         VStack(alignment: .leading, spacing: 10) {
             ScrollView {
                 VStack(spacing: 10) {
-                    HStack(spacing: 8) {
-                        Button("导入配置…") { loadPipelineConfig() }
-                        Button("导出配置…") { savePipelineConfig() }
-                        if !configMsg.isEmpty {
-                            Text(configMsg).font(.caption).foregroundColor(.secondary).lineLimit(1)
-                        }
-                        Spacer()
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
                     SectionBox("输入与输出") {
                         CompactRow("输入歌曲") {
                             TextField("选择待处理的歌曲文件", text: $audio).textFieldStyle(.roundedBorder).frame(width: 360)
@@ -84,6 +75,16 @@ struct PipelineView: View {
                             Button("选择文件夹…") { if let p = pickFolder(startDir: outputDir) { outputDir = p } }
                             Button("在访达打开") { NSWorkspace.shared.open(URL(fileURLWithPath: outputDir)) }
                             Button("恢复默认") { outputDir = PIPELINE_OUTPUT_DIR }.disabled(outputDir == PIPELINE_OUTPUT_DIR)
+                        }
+                        Divider()
+                        HStack(spacing: 8) {
+                            Text("配置预设").font(.callout).foregroundColor(.secondary).frame(width: 128, alignment: .leading)
+                            Button("导入配置…") { loadPipelineConfig() }
+                            Button("导出配置…") { savePipelineConfig() }
+                            if !configMsg.isEmpty {
+                                Text(configMsg).font(.caption).foregroundColor(.secondary).lineLimit(1)
+                            }
+                            Spacer(minLength: 8)
                         }
                     }
                     SectionBox("MSST 人声分离") {
