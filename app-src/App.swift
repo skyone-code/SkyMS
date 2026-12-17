@@ -433,15 +433,15 @@ struct PythonInstallSheet: View {
 
 enum SkyMSBrandAssets {
     static let menuBarIcon: NSImage = {
-        let image = NSImage(size: NSSize(width: 22, height: 22))
+        let image = NSImage(size: NSSize(width: 26, height: 18))
         for name in ["SkyMS-MenuBar", "SkyMS-MenuBar@2x", "SkyMS-MenuBar@3x"] {
             guard let url = Bundle.main.url(forResource: name, withExtension: "png"),
                   let data = try? Data(contentsOf: url),
                   let rep = NSBitmapImageRep(data: data) else { continue }
-            rep.size = NSSize(width: 22, height: 22)
+            rep.size = NSSize(width: 26, height: 18)
             image.addRepresentation(rep)
         }
-        image.isTemplate = false
+        image.isTemplate = true
         return image
     }()
 
