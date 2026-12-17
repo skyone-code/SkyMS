@@ -83,7 +83,7 @@ struct EnvironmentView: View {
                     SectionBox("组件发布页") {
                         VStack(alignment: .leading, spacing: 10) {
                             Text("CUDA 用户态与 PyTorch 适配包和 Sky CC「驱动组件」使用同一套发布仓库。这里只提供发布页入口，下载与安装请前往对应平台。")
-                                .font(.system(size: 12))
+                                .font(.callout)
                                 .foregroundColor(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                             ReleaseLinkRow(
@@ -238,9 +238,9 @@ struct EnvComponentRow: View {
                 .frame(width: 8, height: 8)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
-                    Text(title).font(.system(size: 13, weight: .semibold))
+                    Text(title).font(.body.weight(.semibold))
                     Text(status)
-                        .font(.system(size: 10, weight: .medium))
+                        .font(.caption.weight(.medium))
                         .foregroundColor(ok ? .green : .orange)
                         .padding(.horizontal, 6).padding(.vertical, 2)
                         .background(Capsule().fill((ok ? Color.green : Color.orange).opacity(0.12)))
@@ -277,10 +277,10 @@ struct ReleaseLinkRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Text(platform)
-                .font(.system(size: 12, weight: .semibold))
+                .font(.callout.weight(.semibold))
                 .frame(width: 60, alignment: .leading)
             Text(repo)
-                .font(.system(size: 12, design: .monospaced))
+                .font(.system(.callout, design: .monospaced))
                 .foregroundColor(.secondary)
                 .textSelection(.enabled)
             Spacer()

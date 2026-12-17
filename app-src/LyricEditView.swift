@@ -79,7 +79,7 @@ struct LyricEditView: View {
                             CompactRow("分离模型") {
                                 FixedPicker(options: sepModelOptions, selection: $sepModel, width: 330)
                                 Text(sepEngine == "msst" ? "单级人声模型" : "单级人声模型（复用 MSST 权重）")
-                                    .font(.system(size: 10)).foregroundColor(.secondary)
+                                    .font(.caption).foregroundColor(.secondary)
                             }
                         }
                         if sepEngine == "existing" {
@@ -107,18 +107,18 @@ struct LyricEditView: View {
                             Button("恢复默认") { outputDir = WORKSPACE + "/output/conversion/lyric_edit" }.disabled(outputDir == WORKSPACE + "/output/conversion/lyric_edit")
                         }
                         Text(sepHelp)
-                            .font(.system(size: 10.5)).foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                            .font(.caption).foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: .leading)
                     }
 
                     SectionBox("歌词") {
                         VStack(alignment: .leading, spacing: 6) {
                             HStack(spacing: 6) {
-                                Text("原歌词").font(.system(size: 12)).foregroundColor(.secondary)
+                                Text("原歌词").font(.callout).foregroundColor(.secondary)
                                 Spacer()
-                                Text("每句一行，或用 | 分隔").font(.system(size: 10)).foregroundColor(.secondary)
+                                Text("每句一行，或用 | 分隔").font(.caption).foregroundColor(.secondary)
                             }
                             TextEditor(text: $refText)
-                                .font(.system(size: 12))
+                                .font(.callout)
                                 .scrollContentBackground(.hidden)
                                 .padding(6)
                                 .frame(minHeight: 96, maxHeight: 130)
@@ -127,19 +127,19 @@ struct LyricEditView: View {
                                 .overlay(alignment: .topLeading) {
                                     if refText.isEmpty {
                                         Text("粘贴原曲歌词，或按句用 | 分隔")
-                                            .font(.system(size: 12)).foregroundColor(.secondary.opacity(0.6))
+                                            .font(.callout).foregroundColor(.secondary.opacity(0.6))
                                             .padding(.horizontal, 11).padding(.vertical, 10).allowsHitTesting(false)
                                     }
                                 }
                         }
                         VStack(alignment: .leading, spacing: 6) {
                             HStack(spacing: 6) {
-                                Text("新歌词").font(.system(size: 12)).foregroundColor(.secondary)
+                                Text("新歌词").font(.callout).foregroundColor(.secondary)
                                 Spacer()
-                                Text("按原曲字数/时长比例分段改写").font(.system(size: 10)).foregroundColor(.secondary)
+                                Text("按原曲字数/时长比例分段改写").font(.caption).foregroundColor(.secondary)
                             }
                             TextEditor(text: $targetText)
-                                .font(.system(size: 12))
+                                .font(.callout)
                                 .scrollContentBackground(.hidden)
                                 .padding(6)
                                 .frame(minHeight: 96, maxHeight: 130)
@@ -148,13 +148,13 @@ struct LyricEditView: View {
                                 .overlay(alignment: .topLeading) {
                                     if targetText.isEmpty {
                                         Text("输入要替换的新歌词，行数尽量与原歌词对应")
-                                            .font(.system(size: 12)).foregroundColor(.secondary.opacity(0.6))
+                                            .font(.callout).foregroundColor(.secondary.opacity(0.6))
                                             .padding(.horizontal, 11).padding(.vertical, 10).allowsHitTesting(false)
                                     }
                                 }
                         }
                         Text("建议新歌词与原歌词保持相近的音节数、句式和押韵；段落太多或太少时，程序会按时间比例自动分配到各段。")
-                            .font(.system(size: 10.5)).foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                            .font(.caption).foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: .leading)
                     }
 
                     VStack(alignment: .leading, spacing: 0) {
@@ -163,10 +163,10 @@ struct LyricEditView: View {
                         } label: {
                             HStack(spacing: 8) {
                                 Image(systemName: "chevron.right")
-                                    .font(.system(size: 10, weight: .semibold))
+                                    .font(.caption.weight(.semibold))
                                     .foregroundStyle(.secondary)
                                     .rotationEffect(.degrees(showAdvanced ? 90 : 0))
-                                Text("高级设置").font(.system(size: 13, weight: .semibold)).foregroundStyle(.primary)
+                                Text("高级设置").font(.body.weight(.semibold)).foregroundStyle(.primary)
                                 Text("一般不动").font(.caption).foregroundStyle(.secondary)
                                 Spacer()
                             }
@@ -176,7 +176,7 @@ struct LyricEditView: View {
                         if showAdvanced {
                             Divider().padding(.vertical, 10)
                             Text("显卡显存 8GB 时保持 16 秒分块；推理步数 8 更快，32 质量更高")
-                                .font(.system(size: 10.5)).foregroundColor(.secondary)
+                                .font(.caption).foregroundColor(.secondary)
                                 .padding(.bottom, 8)
                             TwoCol {
                                 CompactRow("推理步数") { TextField("16", text: $nfeStep).textFieldStyle(.roundedBorder).frame(width: 180) }
@@ -196,15 +196,15 @@ struct LyricEditView: View {
                         SectionBox("输出结果") {
                             ForEach(outputs, id: \.self) { p in
                                 HStack(spacing: 8) {
-                                    Image(systemName: "music.note").font(.system(size: 11)).foregroundColor(.accentColor)
-                                    Text((p as NSString).lastPathComponent).font(.system(size: 12)).lineLimit(1)
+                                    Image(systemName: "music.note").font(.subheadline).foregroundColor(.accentColor)
+                                    Text((p as NSString).lastPathComponent).font(.callout).lineLimit(1)
                                     Spacer()
                                     Button("打开") { NSWorkspace.shared.open(URL(fileURLWithPath: p)) }
                                     OpenPathButton(path: p, title: "在访达显示")
                                 }
                             }
                             if !infoMsg.isEmpty {
-                                Text(infoMsg).font(.system(size: 10.5)).foregroundColor(.secondary)
+                                Text(infoMsg).font(.caption).foregroundColor(.secondary)
                             }
                         }
                     }

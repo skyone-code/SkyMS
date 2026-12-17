@@ -197,10 +197,10 @@ struct SVCInferView: View {
                         } label: {
                             HStack(spacing: 8) {
                                 Image(systemName: "chevron.right")
-                                    .font(.system(size: 10, weight: .semibold))
+                                    .font(.caption.weight(.semibold))
                                     .foregroundStyle(.secondary)
                                     .rotationEffect(.degrees(showAdvanced ? 90 : 0))
-                                Text("高级设置").font(.system(size: 13, weight: .semibold)).foregroundStyle(.primary)
+                                Text("高级设置").font(.body.weight(.semibold)).foregroundStyle(.primary)
                                 Text("一般不动").font(.caption).foregroundStyle(.secondary)
                                 Spacer()
                             }
@@ -438,7 +438,7 @@ struct SVCTrainView: View {
                             Toggle("启用响度嵌入和音量增强（仅支持 vec768l12，对数据集质量要求更高）", isOn: $volAug).toggleStyle(.checkbox)
                             Toggle("启用 TINY 训练（实时专用模型，显存更低速度更快但质量削减；仅支持 vec768 且必须打开响度嵌入）", isOn: $tinyEnable).toggleStyle(.checkbox)
                             Toggle("跳过响度匹配（已用音频软件处理过响度可勾选）", isOn: $skipLoudnorm).toggleStyle(.checkbox)
-                        }.font(.system(size: 12))
+                        }.font(.callout)
                         HStack(spacing: 10) {
                             Button("重新生成配置文件") { backend.run("./svc-macos", [ROOT + "/app-src/svc_bridge.py", "regen_config", "{}"]) }.disabled(backend.running)
                             Spacer()
@@ -458,7 +458,7 @@ struct SVCTrainView: View {
                                 FixedPicker(options: amps, selection: $amp, width: 260)
                             }
                         }
-                        Toggle("加载所有数据集到内存中（硬盘 IO 低且内存远大于数据集体积时启用，可显著加快训练）", isOn: $allInMem).toggleStyle(.checkbox).font(.system(size: 12))
+                        Toggle("加载所有数据集到内存中（硬盘 IO 低且内存远大于数据集体积时启用，可显著加快训练）", isOn: $allInMem).toggleStyle(.checkbox).font(.callout)
                         HStack {
                             Spacer()
                             Button("写入配置文件") { backend.run("./svc-macos", [ROOT + "/app-src/svc_bridge.py", "write_config", bridgeJSON(commonTrainDict())]) }.buttonStyle(.borderedProminent).disabled(backend.running)
@@ -482,7 +482,7 @@ struct SVCTrainView: View {
                         VStack(alignment: .leading, spacing: 6) {
                             Toggle("只训练 100 步深度的浅扩散模型（加快训练并提高质量，代价是无法执行超过 100 步的浅扩散推理）", isOn: $diffKMax).toggleStyle(.checkbox)
                             Toggle("是否缓存数据（加快训练速度；关闭可省显存/内存但变慢）", isOn: $diffCacheAll).toggleStyle(.checkbox)
-                        }.font(.system(size: 12))
+                        }.font(.callout)
                     }
                     SectionBox("③ 开始训练") {
                         TwoCol {

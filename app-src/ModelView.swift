@@ -459,30 +459,30 @@ struct ModelView: View {
                         if multiSelect { selBox("msst:" + name) }
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 6) {
-                                Text(name).font(.system(size: 12, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                                Text(name).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
                                 if msstPinnedOrder.contains(name) {
-                                    Text("模型1").font(.system(size: 9, weight: .semibold))
+                                    Text("模型1").font(.caption.weight(.semibold))
                                         .padding(.horizontal, 5).padding(.vertical, 1)
                                         .background(Color.accentColor.opacity(0.18), in: Capsule())
                                         .foregroundStyle(Color.accentColor)
                                 }
                             }
                             Text([type, mainTrack, desc].filter { !$0.isEmpty }.joined(separator: " · "))
-                                .font(.system(size: 10)).foregroundColor(.secondary).lineLimit(1).truncationMode(.tail)
+                                .font(.caption).foregroundColor(.secondary).lineLimit(1).truncationMode(.tail)
                                 .help(desc)
                         }.frame(maxWidth: .infinity, alignment: .leading)
-                        Text(cat).font(.system(size: 11)).frame(width: colCat, alignment: .leading)
+                        Text(cat).font(.subheadline).frame(width: colCat, alignment: .leading)
                         Text(!exists ? "缺权重" : (cfgOK ? "完整" : "缺配置"))
-                            .font(.system(size: 11))
+                            .font(.subheadline)
                             .foregroundColor((exists && cfgOK) ? .green : .orange)
                             .frame(width: colStatus, alignment: .leading)
-                        Text(bytesText(size)).font(.system(size: 11)).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
+                        Text(bytesText(size)).font(.subheadline).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
                         HStack(spacing: 4) {
                             Button("导出") { exportMSST(name) }.disabled(store.busy || !exists)
                             Button("访达") { reveal(path) }
                             Button("删除") { askDelete(engine: "msst", name: name, extra: "配置文件如仅被该模型引用也会一并移入废纸篓。") }.tint(.red)
                         }
-                        .font(.system(size: 11)).controlSize(.small)
+                        .font(.subheadline).controlSize(.small)
                         .frame(width: colAction, alignment: .leading)
                     }
                     .padding(.vertical, 5).padding(.horizontal, 4)
@@ -523,26 +523,26 @@ struct ModelView: View {
                         HStack(spacing: 8) {
                             if multiSelect { selBox("remote:" + name) }
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(name).font(.system(size: 12, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                                Text(name).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
                                 Text([cat, type].filter { !$0.isEmpty }.joined(separator: " · "))
-                                    .font(.system(size: 10)).foregroundColor(.secondary).lineLimit(1)
+                                    .font(.caption).foregroundColor(.secondary).lineLimit(1)
                             }.frame(maxWidth: .infinity, alignment: .leading)
-                            Text(installed ? "已下载" : "未下载").font(.system(size: 11))
+                            Text(installed ? "已下载" : "未下载").font(.subheadline)
                                 .foregroundColor(installed ? .green : .orange)
                                 .frame(width: colStatus, alignment: .leading)
-                            Text(bytesText(size)).font(.system(size: 11)).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
+                            Text(bytesText(size)).font(.subheadline).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
                             HStack(spacing: 4) {
                                 Button(installed ? "补配置" : "下载") { downloadRemote(name) }.disabled(store.busy)
                                 Button("访达") { reveal(store.paths["msst_pretrain"] ?? "") }
                             }
-                            .font(.system(size: 11)).controlSize(.small)
+                            .font(.subheadline).controlSize(.small)
                             .frame(width: 130, alignment: .leading)
                         }
                         if store.downloadName == name && store.busy {
                             HStack(spacing: 6) {
                                 ProgressView(value: min(100, max(0, store.downloadPct)), total: 100).frame(width: 220)
                                 Text(store.downloadLabel.isEmpty ? String(format: "%.0f%%", store.downloadPct) : store.downloadLabel)
-                                    .font(.system(size: 10)).foregroundColor(.secondary).lineLimit(1)
+                                    .font(.caption).foregroundColor(.secondary).lineLimit(1)
                             }
                         }
                     }
@@ -579,15 +579,15 @@ struct ModelView: View {
                         HStack(spacing: 8) {
                             if multiSelect { selBox("pymss:" + name) }
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(name).font(.system(size: 12, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                                Text(name).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
                                 Text([cat, type].filter { !$0.isEmpty }.joined(separator: " · "))
-                                    .font(.system(size: 10)).foregroundColor(.secondary).lineLimit(1)
+                                    .font(.caption).foregroundColor(.secondary).lineLimit(1)
                             }.frame(maxWidth: .infinity, alignment: .leading)
                             Text(!supported ? "不支持" : (installed ? (shared ? "共用" : "已安装") : "未下载"))
-                                .font(.system(size: 11))
+                                .font(.subheadline)
                                 .foregroundColor(!supported ? .secondary : (installed ? .green : .orange))
                                 .frame(width: colStatus, alignment: .leading)
-                            Text(bytesText(size)).font(.system(size: 11)).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
+                            Text(bytesText(size)).font(.subheadline).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
                             HStack(spacing: 4) {
                                 if !installed && supported {
                                     Button("下载") { downloadPyMSS(name) }.disabled(store.busy)
@@ -597,14 +597,14 @@ struct ModelView: View {
                                     Button("删除") { askDelete(engine: "pymss", name: name, extra: "如果是共用权重，只删除 PyMSS 的链接，不会删除 MSST 的原始权重。") }.tint(.red)
                                 }
                             }
-                            .font(.system(size: 11)).controlSize(.small)
+                            .font(.subheadline).controlSize(.small)
                             .frame(width: colAction, alignment: .leading)
                         }
                         if store.downloadName == name && store.busy {
                             HStack(spacing: 6) {
                                 ProgressView(value: min(100, max(0, store.downloadPct)), total: 100).frame(width: 220)
                                 Text(store.downloadLabel.isEmpty ? String(format: "%.0f%%", store.downloadPct) : store.downloadLabel)
-                                    .font(.system(size: 10)).foregroundColor(.secondary).lineLimit(1)
+                                    .font(.caption).foregroundColor(.secondary).lineLimit(1)
                             }
                         }
                     }
@@ -652,14 +652,14 @@ struct ModelView: View {
                             HStack(spacing: 8) {
                                 if multiSelect { selBox("hub:" + repo + "::" + name) }
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(name).font(.system(size: 12, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                                    Text(name).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
                                     Text([fw, sr, tags.joined(separator: ","), desc].filter { !$0.isEmpty }.joined(separator: " · "))
-                                        .font(.system(size: 10)).foregroundColor(.secondary).lineLimit(1).truncationMode(.tail)
+                                        .font(.caption).foregroundColor(.secondary).lineLimit(1).truncationMode(.tail)
                                         .help(desc)
-                                    Text(repo).font(.system(size: 9)).foregroundColor(.secondary.opacity(0.8)).lineLimit(1).truncationMode(.middle)
+                                    Text(repo).font(.caption).foregroundColor(.secondary.opacity(0.8)).lineLimit(1).truncationMode(.middle)
                                 }.frame(maxWidth: .infinity, alignment: .leading)
                                 Text(installed ? "已安装" : (compatible ? "可下载" : "暂不支持"))
-                                    .font(.system(size: 11))
+                                    .font(.subheadline)
                                     .foregroundColor(installed ? .green : (compatible ? .orange : .secondary))
                                     .frame(width: colStatus, alignment: .leading)
                                 HStack(spacing: 4) {
@@ -670,14 +670,14 @@ struct ModelView: View {
                                         Button("访达") { reveal(store.paths["svc_models"] ?? "") }
                                     }
                                 }
-                                .font(.system(size: 11)).controlSize(.small)
+                                .font(.subheadline).controlSize(.small)
                                 .frame(width: 130, alignment: .leading)
                             }
                             if store.downloadName == "svc:" + repo && store.busy {
                                 HStack(spacing: 6) {
                                     ProgressView(value: min(100, max(0, store.downloadPct)), total: 100).frame(width: 220)
                                     Text(store.downloadLabel.isEmpty ? String(format: "%.0f%%", store.downloadPct) : store.downloadLabel)
-                                        .font(.system(size: 10)).foregroundColor(.secondary).lineLimit(1)
+                                        .font(.caption).foregroundColor(.secondary).lineLimit(1)
                                 }
                             }
                         }
@@ -730,27 +730,27 @@ struct ModelView: View {
                                 if multiSelect { selBox("pre:" + id) }
                                 VStack(alignment: .leading, spacing: 2) {
                                     HStack(spacing: 6) {
-                                        Text(name).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                                        Text(name).font(.callout.weight(.medium)).lineLimit(1)
                                         if item["required"] as? Bool == true {
-                                            Text("必装").font(.system(size: 9, weight: .semibold))
+                                            Text("必装").font(.caption.weight(.semibold))
                                                 .padding(.horizontal, 5).padding(.vertical, 1)
                                                 .background(Color.orange.opacity(0.22), in: Capsule())
                                                 .foregroundStyle(.orange)
                                         }
-                                        Text(cat).font(.system(size: 9, weight: .medium))
+                                        Text(cat).font(.caption.weight(.medium))
                                             .padding(.horizontal, 5).padding(.vertical, 1)
                                             .background(Color.accentColor.opacity(0.14), in: Capsule())
                                             .foregroundStyle(.secondary)
                                     }
-                                    Text(desc).font(.system(size: 10)).foregroundColor(.secondary).lineLimit(1).truncationMode(.tail)
+                                    Text(desc).font(.caption).foregroundColor(.secondary).lineLimit(1).truncationMode(.tail)
                                         .help(desc)
-                                    Text(file).font(.system(size: 9)).foregroundColor(.secondary.opacity(0.8)).lineLimit(1).truncationMode(.middle)
+                                    Text(file).font(.caption).foregroundColor(.secondary.opacity(0.8)).lineLimit(1).truncationMode(.middle)
                                 }.frame(maxWidth: .infinity, alignment: .leading)
                                 Text(installed ? "已安装" : "未安装")
-                                    .font(.system(size: 11))
+                                    .font(.subheadline)
                                     .foregroundColor(installed ? .green : .orange)
                                     .frame(width: colStatus, alignment: .leading)
-                                Text(bytesText(size)).font(.system(size: 11)).foregroundColor(.secondary)
+                                Text(bytesText(size)).font(.subheadline).foregroundColor(.secondary)
                                     .frame(width: colSize, alignment: .leading)
                                 HStack(spacing: 4) {
                                     if !installed {
@@ -759,14 +759,14 @@ struct ModelView: View {
                                         Button("访达") { reveal(path) }
                                     }
                                 }
-                                .font(.system(size: 11)).controlSize(.small)
+                                .font(.subheadline).controlSize(.small)
                                 .frame(width: colAction, alignment: .leading)
                             }
                             if store.downloadName == "pretrain:" + id && store.busy {
                                 HStack(spacing: 6) {
                                     ProgressView(value: min(100, max(0, store.downloadPct)), total: 100).frame(width: 220)
                                     Text(store.downloadLabel.isEmpty ? String(format: "%.0f%%", store.downloadPct) : store.downloadLabel)
-                                        .font(.system(size: 10)).foregroundColor(.secondary).lineLimit(1)
+                                        .font(.caption).foregroundColor(.secondary).lineLimit(1)
                                 }
                             }
                         }
@@ -819,21 +819,21 @@ struct ModelView: View {
                                 if multiSelect { selBox("tpre:" + id) }
                                 VStack(alignment: .leading, spacing: 2) {
                                     HStack(spacing: 6) {
-                                        Text(name).font(.system(size: 12, weight: .medium)).lineLimit(1)
-                                        Text(cat).font(.system(size: 9, weight: .medium))
+                                        Text(name).font(.callout.weight(.medium)).lineLimit(1)
+                                        Text(cat).font(.caption.weight(.medium))
                                             .padding(.horizontal, 5).padding(.vertical, 1)
                                             .background(Color.teal.opacity(0.18), in: Capsule())
                                             .foregroundStyle(.secondary)
                                     }
-                                    Text(desc).font(.system(size: 10)).foregroundColor(.secondary).lineLimit(1).truncationMode(.tail)
+                                    Text(desc).font(.caption).foregroundColor(.secondary).lineLimit(1).truncationMode(.tail)
                                         .help(desc)
-                                    Text(file).font(.system(size: 9)).foregroundColor(.secondary.opacity(0.8)).lineLimit(1).truncationMode(.middle)
+                                    Text(file).font(.caption).foregroundColor(.secondary.opacity(0.8)).lineLimit(1).truncationMode(.middle)
                                 }.frame(maxWidth: .infinity, alignment: .leading)
                                 Text(installed ? "已安装" : "未安装")
-                                    .font(.system(size: 11))
+                                    .font(.subheadline)
                                     .foregroundColor(installed ? .green : .orange)
                                     .frame(width: colStatus, alignment: .leading)
-                                Text(bytesText(size)).font(.system(size: 11)).foregroundColor(.secondary)
+                                Text(bytesText(size)).font(.subheadline).foregroundColor(.secondary)
                                     .frame(width: colSize, alignment: .leading)
                                 HStack(spacing: 4) {
                                     if !installed {
@@ -842,14 +842,14 @@ struct ModelView: View {
                                         Button("访达") { reveal(path) }
                                     }
                                 }
-                                .font(.system(size: 11)).controlSize(.small)
+                                .font(.subheadline).controlSize(.small)
                                 .frame(width: colAction, alignment: .leading)
                             }
                             if store.downloadName == "trainpretrain:" + id && store.busy {
                                 HStack(spacing: 6) {
                                     ProgressView(value: min(100, max(0, store.downloadPct)), total: 100).frame(width: 220)
                                     Text(store.downloadLabel.isEmpty ? String(format: "%.0f%%", store.downloadPct) : store.downloadLabel)
-                                        .font(.system(size: 10)).foregroundColor(.secondary).lineLimit(1)
+                                        .font(.caption).foregroundColor(.secondary).lineLimit(1)
                                 }
                             }
                         }
@@ -896,30 +896,30 @@ struct ModelView: View {
                                 if multiSelect { selBox("lyric:" + id) }
                                 VStack(alignment: .leading, spacing: 2) {
                                     HStack(spacing: 6) {
-                                        Text(name).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                                        Text(name).font(.callout.weight(.medium)).lineLimit(1)
                                         if item["required"] as? Bool == true {
-                                            Text("必装").font(.system(size: 9, weight: .semibold))
+                                            Text("必装").font(.caption.weight(.semibold))
                                                 .padding(.horizontal, 5).padding(.vertical, 1)
                                                 .background(Color.orange.opacity(0.22), in: Capsule())
                                                 .foregroundStyle(.orange)
                                         }
-                                        Text("\(okCount)/\(totalCount) 文件").font(.system(size: 9, weight: .medium))
+                                        Text("\(okCount)/\(totalCount) 文件").font(.caption.weight(.medium))
                                             .padding(.horizontal, 5).padding(.vertical, 1)
                                             .background(Color.accentColor.opacity(0.14), in: Capsule())
                                             .foregroundStyle(.secondary)
                                     }
-                                    Text(desc).font(.system(size: 10)).foregroundColor(.secondary).lineLimit(1).truncationMode(.tail)
+                                    Text(desc).font(.caption).foregroundColor(.secondary).lineLimit(1).truncationMode(.tail)
                                         .help(desc)
                                     if !installed && partial {
                                         Text("缺少：" + ((item["missing"] as? [String]) ?? []).joined(separator: "、"))
-                                            .font(.system(size: 9)).foregroundColor(.orange).lineLimit(1).truncationMode(.middle)
+                                            .font(.caption).foregroundColor(.orange).lineLimit(1).truncationMode(.middle)
                                     }
                                 }.frame(maxWidth: .infinity, alignment: .leading)
                                 Text(installed ? "已安装" : (partial ? "不完整" : "未安装"))
-                                    .font(.system(size: 11))
+                                    .font(.subheadline)
                                     .foregroundColor(installed ? .green : .orange)
                                     .frame(width: colStatus, alignment: .leading)
-                                Text(bytesText(size)).font(.system(size: 11)).foregroundColor(.secondary)
+                                Text(bytesText(size)).font(.subheadline).foregroundColor(.secondary)
                                     .frame(width: colSize, alignment: .leading)
                                 HStack(spacing: 4) {
                                     if !installed {
@@ -936,14 +936,14 @@ struct ModelView: View {
                                         }.tint(.red)
                                     }
                                 }
-                                .font(.system(size: 11)).controlSize(.small)
+                                .font(.subheadline).controlSize(.small)
                                 .frame(width: colAction + 44, alignment: .leading)
                             }
                             if store.downloadName == "lyric:" + id && store.busy {
                                 HStack(spacing: 6) {
                                     ProgressView(value: min(100, max(0, store.downloadPct)), total: 100).frame(width: 220)
                                     Text(store.downloadLabel.isEmpty ? String(format: "%.0f%%", store.downloadPct) : store.downloadLabel)
-                                        .font(.system(size: 10)).foregroundColor(.secondary).lineLimit(1)
+                                        .font(.caption).foregroundColor(.secondary).lineLimit(1)
                                 }
                             }
                         }
@@ -979,19 +979,19 @@ struct ModelView: View {
                         HStack(spacing: 8) {
                             if multiSelect { selBox("svc:" + name) }
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(name).font(.system(size: 12, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                                Text(name).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
                                 Text(cfg.isEmpty ? "缺少同名 .json 配置" : "models/\(name) + models/\(cfg)")
-                                    .font(.system(size: 10)).foregroundColor(.secondary).lineLimit(1)
+                                    .font(.caption).foregroundColor(.secondary).lineLimit(1)
                             }.frame(maxWidth: .infinity, alignment: .leading)
-                            Text(cfg.isEmpty ? "缺配置" : "完整").font(.system(size: 11)).foregroundColor(cfg.isEmpty ? .orange : .green)
+                            Text(cfg.isEmpty ? "缺配置" : "完整").font(.subheadline).foregroundColor(cfg.isEmpty ? .orange : .green)
                                 .frame(width: colStatus, alignment: .leading)
-                            Text(bytesText(size)).font(.system(size: 11)).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
+                            Text(bytesText(size)).font(.subheadline).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
                             HStack(spacing: 4) {
                                 Button("导出") { exportSVC(name) }.disabled(store.busy)
                                 Button("访达") { reveal(path) }
                                 Button("删除") { askDelete(engine: "svc", name: name, extra: "同名 .json 配置文件也会一并移入废纸篓。") }.tint(.red)
                             }
-                            .font(.system(size: 11)).controlSize(.small)
+                            .font(.subheadline).controlSize(.small)
                             .frame(width: colAction, alignment: .leading)
                         }
                         .padding(.vertical, 6).padding(.horizontal, 4)
@@ -1020,19 +1020,19 @@ struct ModelView: View {
                         HStack(spacing: 8) {
                             if multiSelect { selBox("diff:" + name) }
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(name).font(.system(size: 12, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                                Text(name).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
                                 Text(cfg.isEmpty ? "缺少同名 .yaml 配置" : "models/diffusion/\(name) + models/\(cfg)")
-                                    .font(.system(size: 10)).foregroundColor(.secondary).lineLimit(1)
+                                    .font(.caption).foregroundColor(.secondary).lineLimit(1)
                             }.frame(maxWidth: .infinity, alignment: .leading)
-                            Text(cfg.isEmpty ? "缺配置" : "完整").font(.system(size: 11)).foregroundColor(cfg.isEmpty ? .orange : .green)
+                            Text(cfg.isEmpty ? "缺配置" : "完整").font(.subheadline).foregroundColor(cfg.isEmpty ? .orange : .green)
                                 .frame(width: colStatus, alignment: .leading)
-                            Text(bytesText(size)).font(.system(size: 11)).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
+                            Text(bytesText(size)).font(.subheadline).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
                             HStack(spacing: 4) {
                                 Button("导出") { exportDiff(name) }.disabled(store.busy)
                                 Button("访达") { reveal(path) }
                                 Button("删除") { askDelete(engine: "diff", name: name, extra: "对应 .yaml 配置文件也会一并移入废纸篓。") }.tint(.red)
                             }
-                            .font(.system(size: 11)).controlSize(.small)
+                            .font(.subheadline).controlSize(.small)
                             .frame(width: colAction, alignment: .leading)
                         }
                         .padding(.vertical, 6).padding(.horizontal, 4)
@@ -1458,7 +1458,7 @@ struct ModelImportSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(engine == "msst" ? "导入 MSST 模型" : (engine == "lyric" ? "导入改词模型" : "导入 SVC 模型")).font(.system(size: 17, weight: .bold))
+            Text(engine == "msst" ? "导入 MSST 模型" : (engine == "lyric" ? "导入改词模型" : "导入 SVC 模型")).font(.title3.weight(.bold))
             Text(engine == "msst" ? "权重会复制到 engines/msst/pretrain，并自动写入模型配置。" : (engine == "lyric" ? "模型包会解压到用户模型目录 ~/SkyMS/resources/models/LyricEdit，不写入 App。" : "权重和同名 JSON 会复制到 engines/svc/models；扩散模型为可选项。"))
                 .font(.caption).foregroundColor(.secondary)
 

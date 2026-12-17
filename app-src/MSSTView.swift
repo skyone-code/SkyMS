@@ -150,7 +150,7 @@ struct MSSTView: View {
                             let sb = selBinding(i)
                             let opts: [(String, String)] = [("", "不使用（跳过此级）")] + d.keys.sorted().map { ($0, $0) }
                             HStack(spacing: 12) {
-                                Text(slotTitles[i]).font(.system(size: 12, weight: .medium))
+                                Text(slotTitles[i]).font(.callout.weight(.medium))
                                     .frame(width: 128, alignment: .leading)
                                 FixedPicker(options: opts, selection: sb, width: 340)
                                 Text(slotHelps[i] + " · 输出 → \(slotDirs[i])/")
@@ -162,7 +162,7 @@ struct MSSTView: View {
                         Divider()
                         HStack(spacing: 6) {
                             Text("当前链路")
-                                .font(.system(size: 12, weight: .medium)).frame(width: 128, alignment: .leading)
+                                .font(.callout.weight(.medium)).frame(width: 128, alignment: .leading)
                             Text("原始输入 → \(modelName(vocal)) → \(modelName(kara)) → \(modelName(reverb)) → \(modelName(other))")
                                 .font(.caption).foregroundColor(.secondary).lineLimit(1)
                             Spacer()
@@ -201,7 +201,7 @@ struct MSSTView: View {
                                 FixedPicker(options: [("auto", "自动（优先 GPU）"), ("cuda", "CUDA GPU"), ("cpu", "CPU")], selection: $pymssDevice, width: 340)
                             }
                             HStack(spacing: 8) {
-                                Text("说明").font(.system(size: 12)).foregroundColor(.secondary).frame(width: 128, alignment: .leading)
+                                Text("说明").font(.callout).foregroundColor(.secondary).frame(width: 128, alignment: .leading)
                                 Text("PyMSS 直接加载 msst/pretrain 中已下载的模型权重与 msst/configs 配置，输出到所选目录；不改变原 MSST 链路。")
                                     .font(.caption).foregroundColor(.secondary).lineLimit(2)
                                 Spacer()

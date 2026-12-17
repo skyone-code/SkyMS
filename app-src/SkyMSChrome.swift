@@ -99,10 +99,15 @@ enum SkyMSWindowStyle {
 // MARK: - Sky CC 默认模式壳层 modifier
 
 struct SkyMSPageBackgroundModifier: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     func body(content: Content) -> some View {
         ZStack {
-            SkyMSVibrancyView().ignoresSafeArea()
-            SkyMSChromeTheme.mistTint.opacity(0.35).ignoresSafeArea()
+            if reduceTransparency {
+                Color(nsColor: .windowBackgroundColor).ignoresSafeArea()
+            } else {
+                SkyMSVibrancyView().ignoresSafeArea()
+                SkyMSChromeTheme.mistTint.opacity(0.35).ignoresSafeArea()
+            }
             content
         }
     }
@@ -126,10 +131,7 @@ extension View {
 
     /// 侧边栏半透底色：叠在毛玻璃底座上，不用 glassEffect / Liquid Glass。
     func skyMSSidebarGlass() -> some View {
-        self.background(
-            Color(nsColor: .underPageBackgroundColor).opacity(0.32),
-            ignoresSafeAreaEdges: [.top, .bottom]
-        )
+        modifier(SkyMSSidebarTintModifier())
     }
 
     /// 页头标题栏：safeAreaBar 自绘条，内容可从其下滚过。
@@ -140,11 +142,11 @@ extension View {
         let trailingView = trailing()
         let titleStack = VStack(alignment: .leading, spacing: 2) {
             Text(title)
-                .font(.system(size: 20, weight: .semibold))
+                .font(.title2.weight(.semibold))
                 .foregroundStyle(.primary)
                 .lineLimit(1)
             Text(sub)
-                .font(.system(size: 11))
+                .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
@@ -171,5 +173,16 @@ extension View {
 
     func skyMSPageHeader(title: String, sub: String) -> some View {
         skyMSPageHeader(title: title, sub: sub) { EmptyView() }
+    }
+}
+
+private struct SkyMSSidebarTintModifier: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    func body(content: Content) -> some View {
+        content.background(
+            Color(nsColor: reduceTransparency ? .windowBackgroundColor : .underPageBackgroundColor)
+                .opacity(reduceTransparency ? 0.96 : 0.32),
+            ignoresSafeAreaEdges: [.top, .bottom]
+        )
     }
 }

@@ -234,7 +234,7 @@ struct LogPanel: View {
             }
             ScrollView {
                 Text(backend.log.isEmpty ? " " : backend.log)
-                    .font(.system(size: 11, design: .monospaced))
+                    .font(.system(.subheadline, design: .monospaced))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled)
             }
@@ -409,12 +409,12 @@ struct PythonInstallSheet: View {
                 Text("需要系统 Python 3.13").font(.title3.bold())
             }
             Text("Sky MS 只支持系统 Python 3.13.x（不支持 3.14 或其他版本）。点击下方按钮会自动下载并安装官方 Python 3.13；安装时 macOS 可能要求输入一次管理员密码，安装完成后会自动继续。")
-                .font(.system(size: 12)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
             switch runtime.phase {
             case .installing(let msg):
-                HStack(spacing: 8) { ProgressView().controlSize(.small); Text(msg).font(.system(size: 12)) }
+                HStack(spacing: 8) { ProgressView().controlSize(.small); Text(msg).font(.callout) }
             case .failed(let msg):
-                Text(msg).font(.system(size: 12)).foregroundColor(.red).fixedSize(horizontal: false, vertical: true)
+                Text(msg).font(.callout).foregroundColor(.red).fixedSize(horizontal: false, vertical: true)
             default:
                 EmptyView()
             }
@@ -460,6 +460,10 @@ enum SkyMSBrandAssets {
     }()
 }
 
+extension Notification.Name {
+    static let skyMSGoPage = Notification.Name("SkyMSGoPage")
+}
+
 struct SkyMSMenuBarMenu: View {
     @Environment(\.openWindow) private var openWindow
 
@@ -481,7 +485,22 @@ struct SkyMSApp: App {
         Window("Sky MS", id: "main") { ContentView() }
             .windowStyle(.hiddenTitleBar)
             .defaultSize(width: 1280, height: 800)
-            .commands { CommandGroup(replacing: .newItem) {} }
+            .commands {
+                CommandGroup(replacing: .newItem) {}
+                CommandMenu("前往") {
+                    Button("人声分离") { NotificationCenter.default.post(name: .skyMSGoPage, object: 0) }.keyboardShortcut("1", modifiers: .command)
+                    Button("歌声转换") { NotificationCenter.default.post(name: .skyMSGoPage, object: 1) }.keyboardShortcut("2", modifiers: .command)
+                    Button("一键翻唱") { NotificationCenter.default.post(name: .skyMSGoPage, object: 4) }.keyboardShortcut("3", modifiers: .command)
+                    Button("歌曲改词") { NotificationCenter.default.post(name: .skyMSGoPage, object: 8) }.keyboardShortcut("4", modifiers: .command)
+                    Button("音源") { NotificationCenter.default.post(name: .skyMSGoPage, object: 5) }.keyboardShortcut("5", modifiers: .command)
+                    Divider()
+                    Button("模型训练") { NotificationCenter.default.post(name: .skyMSGoPage, object: 2) }.keyboardShortcut("6", modifiers: .command)
+                    Button("模型管理") { NotificationCenter.default.post(name: .skyMSGoPage, object: 6) }.keyboardShortcut("7", modifiers: .command)
+                    Divider()
+                    Button("小工具") { NotificationCenter.default.post(name: .skyMSGoPage, object: 3) }.keyboardShortcut("8", modifiers: .command)
+                    Button("环境") { NotificationCenter.default.post(name: .skyMSGoPage, object: 7) }.keyboardShortcut("9", modifiers: .command)
+                }
+            }
         MenuBarExtra {
             SkyMSMenuBarMenu()
         } label: {
@@ -496,7 +515,6 @@ struct SkyMSPageInfo: Identifiable {
     let title: String
     let sub: String
     let icon: String
-    let tint: Color
 }
 
 struct ContentView: View {
@@ -510,19 +528,19 @@ struct ContentView: View {
 
     private let pageGroups: [(String, [SkyMSPageInfo])] = [
         ("音频", [
-            SkyMSPageInfo(id: 0, title: "人声分离", sub: "MSST / PyMSS 多级分离", icon: "waveform", tint: .blue),
-            SkyMSPageInfo(id: 1, title: "歌声转换", sub: "SVC 推理与变调", icon: "music.note", tint: .purple),
-            SkyMSPageInfo(id: 4, title: "一键翻唱", sub: "分离 → 转换 → 混音", icon: "wand.and.stars", tint: .pink),
-            SkyMSPageInfo(id: 8, title: "歌曲改词", sub: "保留旋律 · 改写歌词", icon: "text.quote", tint: .mint),
-            SkyMSPageInfo(id: 5, title: "音源", sub: "5sing 搜索与下载", icon: "music.note.list", tint: .orange)
+            SkyMSPageInfo(id: 0, title: "人声分离", sub: "MSST / PyMSS 多级分离", icon: "waveform"),
+            SkyMSPageInfo(id: 1, title: "歌声转换", sub: "SVC 推理与变调", icon: "music.note"),
+            SkyMSPageInfo(id: 4, title: "一键翻唱", sub: "分离 → 转换 → 混音", icon: "wand.and.stars"),
+            SkyMSPageInfo(id: 8, title: "歌曲改词", sub: "保留旋律 · 改写歌词", icon: "text.quote"),
+            SkyMSPageInfo(id: 5, title: "音源", sub: "5sing 搜索与下载", icon: "music.note.list")
         ]),
         ("模型", [
-            SkyMSPageInfo(id: 2, title: "模型训练", sub: "SVC 预处理与训练", icon: "brain.head.profile", tint: .teal),
-            SkyMSPageInfo(id: 6, title: "模型管理", sub: "MSST / PyMSS / SVC", icon: "shippingbox", tint: .indigo)
+            SkyMSPageInfo(id: 2, title: "模型训练", sub: "SVC 预处理与训练", icon: "brain.head.profile"),
+            SkyMSPageInfo(id: 6, title: "模型管理", sub: "MSST / PyMSS / SVC / 改词模型", icon: "shippingbox")
         ]),
         ("其他", [
-            SkyMSPageInfo(id: 3, title: "小工具", sub: "智能音频切片", icon: "wrench.and.screwdriver", tint: .gray),
-            SkyMSPageInfo(id: 7, title: "环境", sub: "运行状态与发布页", icon: "cpu", tint: .green)
+            SkyMSPageInfo(id: 3, title: "小工具", sub: "智能音频切片", icon: "wrench.and.screwdriver"),
+            SkyMSPageInfo(id: 7, title: "环境", sub: "运行状态与发布页", icon: "cpu")
         ])
     ]
 
@@ -548,6 +566,9 @@ struct ContentView: View {
             pythonRuntime.check()
             SkyMSWindowStyle.sync()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .skyMSGoPage)) { note in
+            if let id = note.object as? Int { appState.tab = id }
+        }
     }
 
     // MARK: 侧边栏（参照 SkyCC：全高玻璃 + 上探标题栏 + 分组 List）
@@ -572,8 +593,9 @@ struct ContentView: View {
                     .scaledToFit()
                     .frame(height: 56)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityLabel("Sky MS")
             } else {
-                Text("Sky MS").font(.system(size: 17, weight: .bold))
+                Text("Sky MS").font(.title3.weight(.bold))
             }
         }
         .padding(.vertical, 10)
@@ -591,9 +613,8 @@ struct ContentView: View {
                     }
                 } header: {
                     Text(group.0)
-                        .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundStyle(.tertiary)
-                        .tracking(1.0)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
                 }
             }
         }
@@ -602,7 +623,7 @@ struct ContentView: View {
             if backend.running {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.mini)
-                    Text("任务运行中").font(.system(size: 10.5)).foregroundStyle(.secondary)
+                    Text("任务运行中").font(.caption).foregroundStyle(.secondary)
                     Spacer()
                 }
                 .padding(.horizontal, 16).padding(.vertical, 10)
@@ -612,26 +633,27 @@ struct ContentView: View {
 
     private func navRow(_ page: SkyMSPageInfo) -> some View {
         let selected = appState.tab == page.id
-        return HStack(spacing: 10) {
+        let selectedText = Color(nsColor: .alternateSelectedControlTextColor)
+        return HStack(spacing: 9) {
             Image(systemName: page.icon)
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(selected ? Color.white : page.tint)
-                .frame(width: 24, height: 24)
-                .background(page.tint.opacity(selected ? 0.35 : 0.15),
-                            in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-            VStack(alignment: .leading, spacing: 1) {
-                Text(page.title)
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(selected ? Color.white : Color.primary)
-                Text(page.sub)
-                    .font(.system(size: 9.5))
-                    .foregroundStyle(selected ? Color.white.opacity(0.75) : Color.secondary)
-                    .lineLimit(1)
-            }
+                .font(.body.weight(.medium))
+                .symbolRenderingMode(.monochrome)
+                .foregroundStyle(selected ? selectedText : Color.accentColor)
+                .frame(width: 20, alignment: .center)
+                .accessibilityHidden(true)
+            Text(page.title)
+                .font(.body.weight(selected ? .medium : .regular))
+                .foregroundStyle(selected ? selectedText : Color.primary)
+                .lineLimit(1)
             Spacer(minLength: 0)
         }
-        .padding(.vertical, 2)
-        .animation(.easeInOut(duration: 0.15), value: selected)
+        .padding(.vertical, 4)
+        .frame(minHeight: 28)
+        .contentShape(Rectangle())
+        .help(page.sub)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text(page.title))
+        .accessibilityHint(Text(page.sub))
     }
 
     // MARK: 详情页
@@ -661,13 +683,14 @@ struct CompactRow<Content: View>: View {
     }
     var body: some View {
         HStack(spacing: 10) {
-            Text(label).font(.system(size: 12)).foregroundColor(.secondary).lineLimit(1)
+            Text(label).font(.callout).foregroundColor(.secondary).lineLimit(1)
                 .frame(width: 128, alignment: .leading)
                 .help(help ?? "")
             content()
-                .font(.system(size: 12))
+                .font(.callout)
             Spacer(minLength: 0)
-        }.frame(height: 26)
+        }
+        .frame(minHeight: 28)
     }
 }
 
@@ -694,12 +717,11 @@ struct FixedPicker: NSViewRepresentable {
     func makeNSView(context: Context) -> NSPopUpButton {
         let b = NSPopUpButton(frame: .zero, pullsDown: false)
         b.controlSize = .regular
-        b.font = NSFont.systemFont(ofSize: 12)
         b.target = context.coordinator
         b.action = #selector(Coordinator.action(_:))
         b.translatesAutoresizingMaskIntoConstraints = false
         b.widthAnchor.constraint(equalToConstant: width).isActive = true
-        b.heightAnchor.constraint(equalToConstant: 24).isActive = true
+        b.heightAnchor.constraint(equalToConstant: 28).isActive = true
         return b
     }
     func updateNSView(_ b: NSPopUpButton, context: Context) {
@@ -714,7 +736,7 @@ struct FixedPicker: NSViewRepresentable {
         }
     }
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSPopUpButton, context: Context) -> CGSize? {
-        CGSize(width: width, height: 24)
+        CGSize(width: width, height: 28)
     }
 }
 
@@ -751,8 +773,8 @@ struct CompactLog: View {
                 withAnimation(.easeInOut(duration: 0.15)) { expanded.toggle() }
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: expanded ? "chevron.down" : "chevron.right").font(.system(size: 10))
-                    Text("运行日志").font(.system(size: 12, weight: .medium))
+                    Image(systemName: expanded ? "chevron.down" : "chevron.right").font(.caption)
+                    Text("运行日志").font(.callout.weight(.medium))
                     if backend.running { ProgressView().controlSize(.mini) }
                     Spacer()
                     Text(backend.log.isEmpty ? "暂无输出" : "点击查看").font(.caption2).foregroundColor(.secondary)
@@ -796,7 +818,7 @@ struct SectionBox<Content: View>: View {
     init(_ title: String, @ViewBuilder content: @escaping () -> Content) { self.title = title; self.content = content }
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.system(size: 13, weight: .semibold)).foregroundColor(.secondary)
+            Text(title).font(.body.weight(.semibold)).foregroundColor(.secondary)
             content()
         }
         .padding(.horizontal, 16).padding(.vertical, 12)

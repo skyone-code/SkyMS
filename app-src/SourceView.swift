@@ -119,7 +119,7 @@ struct SourceView: View {
                             Text(metricTitle).frame(width: 86, alignment: .trailing)
                             Text("操作").frame(width: 142, alignment: .center)
                         }
-                        .font(.system(size: 11, weight: .medium)).foregroundColor(.secondary)
+                        .font(.subheadline.weight(.medium)).foregroundColor(.secondary)
                         .padding(.horizontal, 8).padding(.vertical, 4)
                         .background(Color.gray.opacity(0.08))
                         Divider()
@@ -195,18 +195,18 @@ struct SourceView: View {
         let isPlaying = playingID == id
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                Text(title).font(.callout.weight(.medium)).lineLimit(1)
                 if let origin = item["origin"] as? String, !origin.isEmpty {
                     Text("原唱：\(origin)").font(.caption2).foregroundColor(.secondary).lineLimit(1)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
-            Text(singer).font(.system(size: 12)).lineLimit(1).frame(width: 120, alignment: .leading)
-            Text(typ).font(.system(size: 11, weight: .medium))
+            Text(singer).font(.callout).lineLimit(1).frame(width: 120, alignment: .leading)
+            Text(typ).font(.subheadline.weight(.medium))
                 .padding(.horizontal, 6).padding(.vertical, 2)
                 .background(RoundedRectangle(cornerRadius: 4).fill(typeColor(typ).opacity(0.15)))
                 .foregroundColor(typeColor(typ))
                 .frame(width: 66, alignment: .leading)
-            Text(formatCount(popNum)).font(.system(size: 11)).monospacedDigit().foregroundColor(.secondary)
+            Text(formatCount(popNum)).font(.subheadline).monospacedDigit().foregroundColor(.secondary)
                 .frame(width: 86, alignment: .trailing)
             HStack(spacing: 6) {
                 Button(isPlaying ? "停止" : "试听") { preview(item) }
