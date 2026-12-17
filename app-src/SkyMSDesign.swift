@@ -146,3 +146,26 @@ struct SkyMSToggleChipStyle: ButtonStyle {
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
+
+// MARK: - 页头图标按钮
+
+struct SkyMSRefreshButton: View {
+    var help: String = "刷新"
+    var disabled: Bool = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "arrow.clockwise")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(SkyMSTheme.accent)
+                .frame(width: 26, height: 26)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .accessibilityLabel(Text(help))
+        .disabled(disabled)
+        .opacity(disabled ? 0.40 : 1)
+    }
+}

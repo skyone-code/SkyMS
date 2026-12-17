@@ -105,7 +105,8 @@ struct EnvironmentView: View {
             }
             .skyMSPageHeader(title: "环境", sub: "Sky MS 运行环境状态 · 组件发布页", icon: "cpu") {
                 if loading { ProgressView().controlSize(.small) }
-                Button("刷新") { reload() }
+                SkyMSRefreshButton(help: "刷新环境状态") { reload() }
+                    .disabled(loading)
             }
         }
         .onAppear { reload() }

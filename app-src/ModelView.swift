@@ -314,12 +314,6 @@ struct ModelView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 8) {
                         Button {
-                            store.refresh()
-                        } label: {
-                            Label("刷新本地列表", systemImage: "arrow.clockwise")
-                        }
-                        .disabled(store.busy)
-                        Button {
                             let p = currentPath
                             if FileManager.default.fileExists(atPath: p) { NSWorkspace.shared.open(URL(fileURLWithPath: p)) }
                         } label: {
@@ -397,13 +391,15 @@ struct ModelView: View {
                     Text("PyMSS 模型").tag("pymss")
                     Text("SVC 模型").tag("svc")
                     Text("改词模型").tag("lyric")
-                }.pickerStyle(.segmented).labelsHidden().frame(width: 400)
+                }.pickerStyle(.segmented).labelsHidden().frame(width: 380)
                 if store.busy { ProgressView().controlSize(.small) }
                 if tab != "pymss" {
                     Button("导入模型…") { showImport = true }
                         .buttonStyle(SkyMSPrimaryButtonStyle())
                         .disabled(store.busy)
                 }
+                SkyMSRefreshButton(help: "刷新本地模型列表") { store.refresh() }
+                    .disabled(store.busy)
             }
 
             if !store.status.isEmpty {

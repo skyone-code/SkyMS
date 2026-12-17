@@ -72,7 +72,6 @@ struct PipelineView: View {
                         }
                         Spacer()
                     }
-                    .controlSize(.small)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     SectionBox("输入与输出") {
                         CompactRow("输入歌曲") {
@@ -140,18 +139,15 @@ struct PipelineView: View {
                 .padding(.bottom, 24)
             }
             .skyMSPageHeader(title: "一键翻唱", sub: "MSST 多级分离 → SVC 转换主 vocal → 与非 vocal 轨道混音", icon: "wand.and.stars") {
-                if backend.running {
-                    ProgressView().controlSize(.small)
-                    Button("终止") { backend.stop() }.tint(.red)
-                }
                 if !outputs.isEmpty { OpenPathButton(path: outputs[0], title: "打开结果") }
-                Button("刷新模型") {
-                    msstStore.load(force: true)
-                    svcStore.refresh(backend, secondMode: true, force: true)
-                }.disabled(backend.running)
                 Button("开始翻唱") { runPipe() }.buttonStyle(SkyMSPrimaryButtonStyle())
                     .keyboardShortcut(.return)
                     .disabled(backend.running || audio.isEmpty)
+                SkyMSRefreshButton(help: "刷新模型") {
+                    msstStore.load(force: true)
+                    svcStore.refresh(backend, secondMode: true, force: true)
+                }
+                .disabled(backend.running)
             }
             RunProgress().padding(.horizontal, 24)
             CompactLog().padding(.horizontal, 24).padding(.bottom, 14)

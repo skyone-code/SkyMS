@@ -96,8 +96,6 @@ struct MSSTView: View {
 
     private var quickActionsRow: some View {
         HStack(spacing: 8) {
-            Button("刷新模型") { store.load(force: true) }.disabled(backend.running)
-            Button("恢复默认", action: resetDefaults).help("恢复 MSST / PyMSS 默认参数并清除记忆")
             if engine == "msst" {
                 if !lastStore.isEmpty { OpenPathButton(path: lastStore, title: "打开输出目录") }
                 Button("配置编辑器…") { showEditor = true }
@@ -118,7 +116,9 @@ struct MSSTView: View {
         VStack(alignment: .leading, spacing: 10) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    quickActionsRow
+                    if engine == "msst" || !pymssLastDir.isEmpty {
+                        quickActionsRow
+                    }
                     if engine == "msst" {
                     VStack(spacing: 10) {
                         SectionBox("输入与输出") {
@@ -166,6 +166,14 @@ struct MSSTView: View {
                                 .font(.caption).foregroundColor(.secondary).lineLimit(1)
                             Spacer()
                         }
+                        Divider()
+                        HStack(spacing: 8) {
+                            Text("恢复默认会重置输出目录、推理选项与四级模型槽位")
+                                .font(.caption).foregroundColor(.secondary)
+                            Spacer(minLength: 8)
+                            Button("恢复默认参数") { resetDefaults() }
+                                .help("恢复 MSST / PyMSS 默认参数并清除记忆")
+                        }
                     }
                 }
                 } else {
@@ -205,6 +213,14 @@ struct MSSTView: View {
                                     .font(.caption).foregroundColor(.secondary).lineLimit(2)
                                 Spacer()
                             }
+                            Divider()
+                            HStack(spacing: 8) {
+                                Text("恢复默认会重置 PyMSS 的输出目录、推理选项与分离模型")
+                                    .font(.caption).foregroundColor(.secondary)
+                                Spacer(minLength: 8)
+                                Button("恢复默认参数") { resetDefaults() }
+                                    .help("恢复 MSST / PyMSS 默认参数并清除记忆")
+                            }
                         }
                     }
                 }
@@ -218,13 +234,11 @@ struct MSSTView: View {
                     Text("MSST").tag("msst")
                     Text("PyMSS").tag("pymss")
                 }.pickerStyle(.segmented).labelsHidden().frame(width: 164)
-                if backend.running {
-                    ProgressView().controlSize(.small)
-                    Button("终止") { backend.stop() }.tint(.red)
-                }
                 Button("开始分离") { if engine == "msst" { run() } else { runPyMSS() } }
                     .buttonStyle(SkyMSPrimaryButtonStyle())
                     .disabled(backend.running || (engine == "msst" ? (input.isEmpty || (vocal.isEmpty && kara.isEmpty && reverb.isEmpty && other.isEmpty)) : (pymssInput.isEmpty || pymssModel.isEmpty)))
+                SkyMSRefreshButton(help: "刷新模型") { store.load(force: true) }
+                    .disabled(backend.running)
             }
             RunProgress().padding(.horizontal, 24)
             CompactLog().padding(.horizontal, 24).padding(.bottom, 14)

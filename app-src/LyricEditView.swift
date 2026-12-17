@@ -220,10 +220,6 @@ struct LyricEditView: View {
                 .padding(.bottom, 24)
             }
             .skyMSPageHeader(title: "歌曲改词", sub: "保留原曲旋律与演唱，只替换歌词重唱", icon: "text.quote") {
-                if backend.running {
-                    ProgressView().controlSize(.small)
-                    Button("终止") { backend.stop() }.tint(.red)
-                }
                 if let first = outputs.first { OpenPathButton(path: first, title: "打开结果") }
                 Button("开始改词") { runLyricEdit() }
                     .buttonStyle(SkyMSPrimaryButtonStyle())

@@ -96,20 +96,10 @@ struct SVCInferView: View {
         store.devices.map { ($0["value"] ?? "Auto", $0["label"] ?? "自动选择") }
     }
 
-    private var quickActionsRow: some View {
-        HStack(spacing: 8) {
-            Button("刷新选项") { refreshAndDefaults(force: false) }.disabled(backend.running)
-            Button("恢复默认") { resetDefaults() }.help("恢复 SVC 推理默认参数并清除记忆")
-            Spacer(minLength: 0)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    quickActionsRow
                     SectionBox("模型与配置") {
                         TwoCol {
                             CompactRow("模型选择") {
@@ -189,6 +179,14 @@ struct SVCInferView: View {
                                 FixedPicker(options: deviceOpts, selection: $device, width: 260)
                             }
                         }
+                        Divider()
+                        HStack(spacing: 8) {
+                            Text("恢复默认会重置模型选择、常用参数、高级参数与输出目录")
+                                .font(.caption).foregroundColor(.secondary)
+                            Spacer(minLength: 8)
+                            Button("恢复默认参数") { resetDefaults() }
+                                .help("恢复 SVC 推理默认参数并清除记忆")
+                        }
                     }
                     VStack(alignment: .leading, spacing: 0) {
                         Button {
@@ -255,11 +253,9 @@ struct SVCInferView: View {
             .skyMSPageHeader(title: "歌声转换", sub: secondMode ? "独立目录模式 · 模型/配置读取自 ./models" : "工作目录模式 · ./logs/44k 与 ./configs", icon: "music.note") {
                 Toggle("独立目录模式", isOn: $secondMode).toggleStyle(.switch).controlSize(.small)
                     .onChange(of: secondMode) { refreshAndDefaults(force: true) }
-                if backend.running {
-                    ProgressView().controlSize(.small)
-                    Button("终止") { backend.stop() }.tint(.red)
-                }
                 Button("开始转换") { infer() }.buttonStyle(SkyMSPrimaryButtonStyle()).disabled(backend.running || inputs.isEmpty || model.isEmpty)
+                SkyMSRefreshButton(help: "刷新模型与选项") { refreshAndDefaults(force: false) }
+                    .disabled(backend.running)
             }
             RunProgress().padding(.horizontal, 24)
             CompactLog().padding(.horizontal, 24).padding(.bottom, 14)
@@ -405,13 +401,9 @@ struct SVCTrainView: View {
         VStack(alignment: .leading, spacing: 10) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 8) {
-                        Button("刷新模型列表") { store.refresh(backend, secondMode: true, force: true) }.disabled(backend.running)
-                        Text("数据集目录：~/SkyMS/input/conversion/dataset_raw").font(.caption).foregroundStyle(.secondary)
-                        Spacer(minLength: 0)
-                    }
-                    .fixedSize(horizontal: true, vertical: false)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Text("数据集目录：~/SkyMS/input/conversion/dataset_raw")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     SectionBox("① 数据集预处理") {
                         CompactRow("数据集目录") {
                             Button("识别数据集") {
@@ -530,10 +522,10 @@ struct SVCTrainView: View {
                 .padding(.bottom, 24)
             }
             .skyMSPageHeader(title: "模型训练", sub: "数据集 → 预处理 → 写入配置 → 训练", icon: "brain.head.profile") {
-                if backend.running {
-                    ProgressView().controlSize(.small)
-                    Button("终止") { backend.stop() }.tint(.red)
+                SkyMSRefreshButton(help: "刷新模型列表") {
+                    store.refresh(backend, secondMode: true, force: true)
                 }
+                .disabled(backend.running)
             }
             RunProgress().padding(.horizontal, 24)
             CompactLog().padding(.horizontal, 24).padding(.bottom, 14)

@@ -651,6 +651,18 @@ struct ContentView: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: 0)
+                if backend.running {
+                    Button { backend.stop() } label: {
+                        Image(systemName: "stop.fill")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(.red)
+                            .frame(width: 22, height: 22)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("终止当前任务")
+                    .accessibilityLabel("终止当前任务")
+                }
             }
             if backend.running {
                 ProgressView(value: max(0, min(1, backend.progress)))

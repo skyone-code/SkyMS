@@ -20,12 +20,7 @@ struct SVCToolsView: View {
                 .padding(.top, 12)
                 .padding(.bottom, 24)
             }
-            .skyMSPageHeader(title: "小工具", sub: "智能音频切片", icon: "wrench.and.screwdriver") {
-                if backend.running {
-                    ProgressView().controlSize(.small)
-                    Button("终止") { backend.stop() }.tint(.red)
-                }
-            }
+            .skyMSPageHeader(title: "小工具", sub: "智能音频切片", icon: "wrench.and.screwdriver")
             RunProgress().padding(.horizontal, 24)
             CompactLog().padding(.horizontal, 24).padding(.bottom, 14)
         }
