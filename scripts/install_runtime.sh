@@ -60,4 +60,31 @@ setup() {
 
 setup svc-venv "$REQ/svc.txt"
 setup msst-venv "$REQ/msst.txt"
+PIP_INDEX_URL="${PIP_INDEX_URL:-https://pypi.org/simple}"
+export PIP_INDEX_URL
+setup lyric-edit-venv "$REQ/lyric_edit.txt"
+
+# 修正 vector_quantize_pytorch 在当前自编译 PyTorch（无分布式支持）下的导入问题
+LYRIC_QF="$RUNTIME/lyric-edit-venv/lib/python3.13/site-packages/vector_quantize_pytorch/lookup_free_quantization.py"
+if [ -f "$LYRIC_QF" ] && ! grep -q "_DistNNSafe" "$LYRIC_QF"; then
+  "$RUNTIME/lyric-edit-venv/bin/python" - "$LYRIC_QF" <<'PY'
+import pathlib, sys
+p = pathlib.Path(sys.argv[1])
+s = p.read_text()
+old = "from torch.distributed import nn as dist_nn\n"
+new = ("try:\n"
+       "    from torch.distributed import nn as dist_nn\n"
+       "except Exception:\n"
+       "    class _DistNNSafe:\n"
+       "        @staticmethod\n"
+       "        def all_reduce(t):\n"
+       "            return t\n"
+       "    dist_nn = _DistNNSafe()\n")
+if old in s:
+    s = s.replace(old, new, 1)
+elif "from torch.distributed import nn as dist_nn" not in s:
+    sys.exit("未找到预期的 vector_quantize_pytorch 导入语句")
+p.write_text(s)
+PY
+fi
 echo "Sky MS 运行依赖安装完成"

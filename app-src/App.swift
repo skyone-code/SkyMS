@@ -37,7 +37,7 @@ func ensureWorkspace() {
     for d in [MSST_INPUT_DIR, MSST_OUTPUT_DIR, MSST_ARCHIVE_DIR, MSST_PYMSS_OUTPUT_DIR,
               SVC_INPUT_DIR, SVC_OUTPUT_DIR, SVC_DATASET_DIR,
               PIPELINE_INPUT_DIR, PIPELINE_OUTPUT_DIR, SOURCE_DOWNLOAD_DIR,
-              WORKSPACE + "/input/conversion/sources",
+              WORKSPACE + "/input/conversion/sources", WORKSPACE + "/output/conversion/lyric_edit",
               WORKSPACE + "/resources/models", WORKSPACE + "/resources/runtime"] {
         try? fm.createDirectory(atPath: d, withIntermediateDirectories: true)
     }
@@ -513,6 +513,7 @@ struct ContentView: View {
             SkyMSPageInfo(id: 0, title: "人声分离", sub: "MSST / PyMSS 多级分离", icon: "waveform", tint: .blue),
             SkyMSPageInfo(id: 1, title: "歌声转换", sub: "SVC 推理与变调", icon: "music.note", tint: .purple),
             SkyMSPageInfo(id: 4, title: "一键翻唱", sub: "分离 → 转换 → 混音", icon: "wand.and.stars", tint: .pink),
+            SkyMSPageInfo(id: 8, title: "歌曲改词", sub: "保留旋律 · 改写歌词", icon: "text.quote", tint: .mint),
             SkyMSPageInfo(id: 5, title: "音源", sub: "5sing 搜索与下载", icon: "music.note.list", tint: .orange)
         ]),
         ("模型", [
@@ -645,6 +646,7 @@ struct ContentView: View {
         case 5: SourceView()
         case 6: ModelView()
         case 7: EnvironmentView()
+        case 8: LyricEditView()
         default: MSSTView()
         }
     }

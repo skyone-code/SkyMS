@@ -12,9 +12,10 @@ mkdir -p "$APP/Contents/Resources/app-src" "$APP/Contents/Resources/engines"
 rsync -rt --exclude='__pycache__' --exclude='.DS_Store' --exclude='*.pyc' "$ROOT/app-src/" "$APP/Contents/Resources/app-src/"
 rsync -rt --no-links --exclude='__pycache__' --exclude='.DS_Store' --exclude='*.pyc' "$ROOT/engines/msst/" "$APP/Contents/Resources/engines/msst/"
 rsync -rt --no-links --exclude='__pycache__' --exclude='.DS_Store' --exclude='*.pyc' "$ROOT/engines/svc/" "$APP/Contents/Resources/engines/svc/"
+rsync -rt --no-links --exclude='examples/' --exclude='ckpts/' --exclude='assets/' --exclude='.git/' --exclude='__pycache__' --exclude='.DS_Store' --exclude='*.pyc' --exclude='g2p_chinese_model/' --exclude='chinese_lexicon.txt' "$ROOT/engines/lyric_edit/" "$APP/Contents/Resources/engines/lyric_edit/"
 
-cp "$ROOT/packaging/svc-macos" "$ROOT/packaging/SkyMS-Python" "$ROOT/packaging/启动 Sky MS.command" "$APP/Contents/Resources/"
-chmod +x "$APP/Contents/Resources/svc-macos" "$APP/Contents/Resources/SkyMS-Python" "$APP/Contents/Resources/启动 Sky MS.command"
+cp "$ROOT/packaging/svc-macos" "$ROOT/packaging/SkyMS-Python" "$ROOT/packaging/lyric-edit" "$ROOT/packaging/启动 Sky MS.command" "$APP/Contents/Resources/"
+chmod +x "$APP/Contents/Resources/svc-macos" "$APP/Contents/Resources/SkyMS-Python" "$APP/Contents/Resources/lyric-edit" "$APP/Contents/Resources/启动 Sky MS.command"
 cp "$ROOT/packaging/assets/AppIcon.icns" "$ROOT"/packaging/assets/SkyMS-Logo*.png "$ROOT"/packaging/assets/SkyMS-MenuBar*.png "$APP/Contents/Resources/"
 cp "$ROOT/scripts/install_runtime.sh" "$APP/Contents/Resources/install-runtime.sh"
 chmod +x "$APP/Contents/Resources/install-runtime.sh"
@@ -24,9 +25,13 @@ cp -R "$ROOT/requirements" "$APP/Contents/Resources/requirements"
 # 工作区目录与引擎软链接（首次构建运行时自动准备）
 mkdir -p "$W"/{archive,input/separation,input/conversion,output/separation,output/conversion,resources/models,resources/runtime}
 mkdir -p "$W"/resources/models/{MSST,SVC,PyMSS} "$W"/resources/models/SVC/{models,pretrain,pre_trained_model} "$W"/resources/models/MSST/pretrain
-mkdir -p "$W"/input/conversion/{raw,dataset_raw,pipeline,sources} "$W"/output/conversion/{_infer_stage,pipeline,training/dataset,training/filelists,logs,release_packs}
+mkdir -p "$W"/input/conversion/{raw,dataset_raw,pipeline,sources} "$W"/output/conversion/{_infer_stage,pipeline,lyric_edit,training/dataset,training/filelists,logs,release_packs}
 mkdir -p "$APP/Contents/Resources/engines/msst" "$APP/Contents/Resources/engines/svc"
 ln -sfn "$W/resources/models/MSST/pretrain" "$APP/Contents/Resources/engines/msst/pretrain"
+mkdir -p "$W"/resources/models/LyricEdit/g2p "$W"/resources/models/LyricEdit/model
+LYRIC_G2P_SRC="$APP/Contents/Resources/engines/lyric_edit/src/YingMusicSinger/utils/f5_tts/g2p/sources"
+ln -sfn "$W/resources/models/LyricEdit/g2p/g2p_chinese_model" "$LYRIC_G2P_SRC/g2p_chinese_model"
+ln -sfn "$W/resources/models/LyricEdit/g2p/chinese_lexicon.txt" "$LYRIC_G2P_SRC/chinese_lexicon.txt"
 for n in models pretrain pre_trained_model; do ln -sfn "$W/resources/models/SVC/$n" "$APP/Contents/Resources/engines/svc/$n"; done
 ln -sfn "$W/input/conversion/raw" "$APP/Contents/Resources/engines/svc/raw"
 ln -sfn "$W/input/conversion/dataset_raw" "$APP/Contents/Resources/engines/svc/dataset_raw"

@@ -41,6 +41,66 @@ PYMSS_CATALOG_CANDIDATES = [
     os.path.join(WORKSPACE, "resources", "runtime", "svc-venv", "lib", "python3.13", "site-packages", "pymss", "resources", "model_catalog.json"),
 ]
 
+# 改词引擎模型（不随 App 打包，统一放到 ~/SkyMS/resources/models/LyricEdit）
+LYRIC_ROOT = os.path.join(MODELS_ROOT, "LyricEdit")
+LYRIC_MODEL = os.path.join(LYRIC_ROOT, "model")
+LYRIC_G2P = os.path.join(LYRIC_ROOT, "g2p")
+HF_LYRIC_BASE = "https://huggingface.co/ASLP-lab/YingMusic-Singer-Plus/resolve/main/"
+HF_LYRIC_MIRROR = "https://hf-mirror.com/ASLP-lab/YingMusic-Singer-Plus/resolve/main/"
+GH_LYRIC_BASE = "https://raw.githubusercontent.com/ASLP-lab/YingMusic-Singer-Plus/main/"
+GH_LYRIC_MIRROR = "https://cdn.jsdelivr.net/gh/ASLP-lab/YingMusic-Singer-Plus@main/"
+LYRIC_G2P_SRC = "src/YingMusicSinger/utils/f5_tts/g2p/sources/"
+
+
+def _lyric_file(rel, size, base_a, base_b):
+    return {
+        "rel": rel,
+        "size": int(size),
+        "urls": [base_a + rel, base_b + rel],
+    }
+
+
+LYRIC_CATALOG = [
+    {
+        "id": "main",
+        "name": "YingMusic-Singer-Plus（改词主模型）",
+        "category": "改词模型",
+        "category_label": "必装",
+        "desc": "旋律人声 + 新歌词 → 保留旋律重唱；同一目录下同时包含人声/伴奏分离权重。",
+        "required": True,
+        "dir": "model",
+        "files": [
+            _lyric_file("config.json", 209, HF_LYRIC_MIRROR, HF_LYRIC_BASE),
+            _lyric_file("model.safetensors", 2910134776, HF_LYRIC_MIRROR, HF_LYRIC_BASE),
+            _lyric_file("ckpts/MelBandRoformer.ckpt", 913106900, HF_LYRIC_MIRROR, HF_LYRIC_BASE),
+            _lyric_file("ckpts/config_vocals_mel_band_roformer_kj.yaml", 1721, HF_LYRIC_MIRROR, HF_LYRIC_BASE),
+        ],
+    },
+    {
+        "id": "g2p",
+        "name": "中文 G2P 多音字资源",
+        "category": "改词模型",
+        "category_label": "必装",
+        "desc": "中文歌词多音字与词典资源（poly_bert ONNX + 中文词库），改词和歌词对齐时使用。",
+        "required": True,
+        "dir": "g2p",
+        "files": [
+            _lyric_file("g2p_chinese_model/config.json", 18485, GH_LYRIC_MIRROR, GH_LYRIC_BASE),
+            _lyric_file("g2p_chinese_model/poly_bert_model.onnx", 76583333, GH_LYRIC_MIRROR, GH_LYRIC_BASE),
+            _lyric_file("g2p_chinese_model/polychar.txt", 636, GH_LYRIC_MIRROR, GH_LYRIC_BASE),
+            _lyric_file("g2p_chinese_model/polydict_r.json", 7428, GH_LYRIC_MIRROR, GH_LYRIC_BASE),
+            _lyric_file("g2p_chinese_model/polydict.json", 8210, GH_LYRIC_MIRROR, GH_LYRIC_BASE),
+            _lyric_file("g2p_chinese_model/vocab.txt", 109540, GH_LYRIC_MIRROR, GH_LYRIC_BASE),
+            _lyric_file("chinese_lexicon.txt", 14779443, GH_LYRIC_MIRROR, GH_LYRIC_BASE),
+        ],
+    },
+]
+LYRIC_BY_ID = {x["id"]: x for x in LYRIC_CATALOG}
+# 旧版 G2P 文件在引擎目录中的位置；首次使用旧布局时会自动搬到用户模型目录
+LYRIC_LEGACY_G2P = os.path.join(
+    ROOT, "engines", "lyric_edit", "src", "YingMusicSinger", "utils", "f5_tts", "g2p", "sources"
+)
+
 CATS = [
     ("vocal", "vocal_models", "人声分离"),
     ("kara", "kara_models", "和声分离"),
@@ -205,6 +265,193 @@ def pymss_list():
         })
     rows.sort(key=lambda x: (x["category_label"], x["name"].lower()))
     return rows
+
+
+def lyric_migrate_legacy():
+    """把旧版随引擎打包的 G2P 资源迁移到用户模型目录（仅在非符号链接的真实旧目录时执行）。"""
+    if not os.path.isdir(LYRIC_LEGACY_G2P):
+        return
+    os.makedirs(LYRIC_G2P, exist_ok=True)
+    pairs = [
+        ("g2p_chinese_model", os.path.join(LYRIC_G2P, "g2p_chinese_model")),
+        ("chinese_lexicon.txt", os.path.join(LYRIC_G2P, "chinese_lexicon.txt")),
+    ]
+    for name, dst in pairs:
+        src = os.path.join(LYRIC_LEGACY_G2P, name)
+        if os.path.islink(src) or not os.path.exists(src) or os.path.exists(dst):
+            continue
+        try:
+            shutil.move(src, dst)
+        except Exception:
+            pass
+
+
+def _lyric_file_ok(path, expected=0):
+    try:
+        if not os.path.isfile(path) or os.path.getsize(path) <= 0:
+            return False
+        if expected and os.path.getsize(path) != int(expected):
+            return False
+        return True
+    except OSError:
+        return False
+
+
+def lyric_list(a=None):
+    lyric_migrate_legacy()
+    rows = []
+    for entry in LYRIC_CATALOG:
+        files = entry["files"]
+        ok_count = 0
+        total_actual = 0
+        total_expected = 0
+        missing = []
+        for f in files:
+            p = os.path.join(LYRIC_ROOT, entry["dir"], f["rel"])
+            total_expected += int(f.get("size") or 0)
+            if _lyric_file_ok(p, f.get("size") or 0):
+                ok_count += 1
+                total_actual += fsize(p)
+            else:
+                if os.path.isfile(p):
+                    total_actual += fsize(p)
+                missing.append(f["rel"])
+        installed = ok_count == len(files)
+        rows.append({
+            "id": entry["id"],
+            "name": entry["name"],
+            "category": entry["category"],
+            "category_label": entry["category_label"],
+            "desc": entry["desc"],
+            "required": bool(entry.get("required")),
+            "installed": installed,
+            "partial": (0 < ok_count < len(files)),
+            "files_ok": ok_count,
+            "files_total": len(files),
+            "missing": missing,
+            "size": total_actual,
+            "expected_size": total_expected,
+            "path": os.path.join(LYRIC_ROOT, entry["dir"]),
+        })
+    return rows
+
+
+def lyric_download(a):
+    item_id = str(a.get("id") or "").strip()
+    entry = LYRIC_BY_ID.get(item_id)
+    if not entry:
+        raise RuntimeError("未知的改词模型组件：" + item_id)
+    lyric_migrate_legacy()
+    files = entry["files"]
+    total_expected = sum(int(f.get("size") or 0) for f in files)
+    done_bytes = sum(
+        fsize(os.path.join(LYRIC_ROOT, entry["dir"], f["rel"]))
+        for f in files
+        if _lyric_file_ok(os.path.join(LYRIC_ROOT, entry["dir"], f["rel"]), f.get("size") or 0)
+    )
+    for f in files:
+        dest = os.path.join(LYRIC_ROOT, entry["dir"], f["rel"])
+        if _lyric_file_ok(dest, f.get("size") or 0):
+            continue
+        emit_progress(1 if total_expected <= 0 else max(1.0, min(99.0, done_bytes * 96.0 / total_expected)),
+                      f"正在下载 {entry['name']} · {f['rel']}")
+        base = done_bytes
+
+        def on_prog(frac, _base=base, _rel=f["rel"]):
+            if total_expected > 0:
+                pct = max(1.0, min(99.0, 1.0 + (_base + frac * int(f.get("size") or 0)) * 96.0 / total_expected))
+            else:
+                pct = 50.0
+            emit_progress(pct, f"正在下载 {entry['name']} · {_rel} · {int(frac * 100)}%")
+
+        _download_file(f["urls"], dest, timeout=180, expected_size=int(f.get("size") or 0), on_progress=on_prog)
+        if int(f.get("size") or 0) > 0 and fsize(dest) != int(f["size"]):
+            actual = fsize(dest)
+            try:
+                os.remove(dest)
+            except OSError:
+                pass
+            raise RuntimeError(f"文件大小校验失败：{f['rel']}（预期 {f['size']}，实际 {actual}）")
+        done_bytes += fsize(dest)
+    emit_progress(100, f"下载完成：{entry['name']}")
+    return {"ok": True, "id": item_id, "message": f"已安装改词模型组件：{entry['name']}"}
+
+
+def _trash_path(path):
+    if not os.path.exists(path):
+        return
+    trash = os.path.expanduser("~/.Trash")
+    os.makedirs(trash, exist_ok=True)
+    target = unique_path(trash, os.path.basename(path))
+    shutil.move(path, target)
+
+
+def lyric_delete(a):
+    item_id = str(a.get("id") or "").strip()
+    entry = LYRIC_BY_ID.get(item_id)
+    if not entry:
+        raise RuntimeError("未知的改词模型组件：" + item_id)
+    target = os.path.join(LYRIC_ROOT, entry["dir"])
+    if not os.path.exists(target):
+        return {"ok": True, "id": item_id, "message": f"未安装：{entry['name']}"}
+    _trash_path(target)
+    return {"ok": True, "id": item_id, "message": f"已删除并移到废纸篓：{entry['name']}"}
+
+
+def lyric_export(a):
+    item_id = str(a.get("model") or a.get("id") or "").strip()
+    entry = LYRIC_BY_ID.get(item_id)
+    if not entry:
+        raise RuntimeError("未知的改词模型组件：" + item_id)
+    dest_dir = a.get("dest") or os.path.join(WORKSPACE, "output", "conversion", "release_packs")
+    os.makedirs(dest_dir, exist_ok=True)
+    out_path = os.path.join(dest_dir, f"LyricEdit_{item_id}.zip")
+    count = 0
+    with zipfile.ZipFile(out_path, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+        for f in entry["files"]:
+            p = os.path.join(LYRIC_ROOT, entry["dir"], f["rel"])
+            if not os.path.isfile(p):
+                continue
+            arc = os.path.join(entry["dir"], f["rel"]).replace(os.sep, "/")
+            zf.write(p, arc)
+            count += 1
+    if count == 0:
+        try:
+            os.remove(out_path)
+        except OSError:
+            pass
+        raise RuntimeError("该组件尚未安装，无法导出")
+    return {"ok": True, "id": item_id, "path": out_path, "message": f"已导出：{os.path.basename(out_path)}"}
+
+
+def lyric_import(a):
+    src = str(a.get("path") or "").strip()
+    if not src or not os.path.isfile(src):
+        raise RuntimeError("请选择要导入的改词模型压缩包（.zip）")
+    overwrite = bool(a.get("overwrite", False))
+    os.makedirs(LYRIC_ROOT, exist_ok=True)
+    extracted = 0
+    with zipfile.ZipFile(src) as zf:
+        for info in zf.infolist():
+            name = info.filename.replace("\\", "/")
+            if not name or name.endswith("/"):
+                continue
+            norm = os.path.normpath(name)
+            if os.path.isabs(norm) or norm.startswith(".."):
+                continue
+            parts = norm.split(os.sep)
+            if parts[0] not in ("model", "g2p"):
+                continue
+            dst = os.path.join(LYRIC_ROOT, norm)
+            if os.path.exists(dst) and not overwrite:
+                continue
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            with zf.open(info) as rf, open(dst, "wb") as wf:
+                shutil.copyfileobj(rf, wf)
+            extracted += 1
+    if extracted == 0:
+        raise RuntimeError("压缩包里没有可导入的改词模型文件（需包含 model/ 或 g2p/ 目录）")
+    return {"ok": True, "message": f"已导入 {extracted} 个文件到 {LYRIC_ROOT}"}
 
 
 def _ssl_context():
@@ -1133,12 +1380,14 @@ def list_all():
         "pymss": pymss_list(),
         "svc": svc_items,
         "diffusions": diff_items,
+        "lyric": lyric_list(),
         "paths": {
             "msst_pretrain": MSST_PRETRAIN,
             "msst_configs": MSST_CONFIGS,
             "pymss_models": PYMSS_MODELS,
             "svc_models": SVC_MODELS,
             "svc_diffusion": SVC_DIFF,
+            "lyric_root": LYRIC_ROOT,
         },
     }
 
@@ -1622,6 +1871,14 @@ def main():
             res = diff_delete(o)
         elif cmd == "zip_import":
             res = zip_import(o)
+        elif cmd == "lyric_download":
+            res = lyric_download(o)
+        elif cmd == "lyric_delete":
+            res = lyric_delete(o)
+        elif cmd == "lyric_export":
+            res = lyric_export(o)
+        elif cmd == "lyric_import":
+            res = lyric_import(o)
         else:
             raise RuntimeError("未知命令: " + cmd)
         print("@@JSON@@" + json.dumps(res, ensure_ascii=False), flush=True)
