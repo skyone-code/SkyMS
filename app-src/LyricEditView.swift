@@ -166,8 +166,15 @@ struct LyricEditView: View {
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(.secondary)
                                     .rotationEffect(.degrees(showAdvanced ? 90 : 0))
-                                Text("高级设置").font(.body.weight(.semibold)).foregroundStyle(.primary)
-                                Text("一般不动").font(.caption).foregroundStyle(.secondary)
+                                Image(systemName: "slider.horizontal.3")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(SkyMSTheme.accent)
+                                Text("高级设置").font(.callout.weight(.semibold)).foregroundStyle(.primary)
+                                Text("一般不动")
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 7).padding(.vertical, 2)
+                                    .background(Capsule().fill(Color.primary.opacity(0.07)))
                                 Spacer()
                             }
                             .contentShape(Rectangle())
@@ -187,10 +194,9 @@ struct LyricEditView: View {
                             }
                         }
                     }
-                    .padding(.horizontal, 16).padding(.vertical, 12)
+                    .padding(.horizontal, 16).padding(.vertical, 14)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(nsColor: .controlBackgroundColor).opacity(0.78)))
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color(nsColor: .separatorColor).opacity(0.35), lineWidth: 0.8))
+                    .skyMSCard()
 
                     if !outputs.isEmpty {
                         SectionBox("输出结果") {
@@ -209,23 +215,23 @@ struct LyricEditView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 22)
-                .padding(.top, 8)
-                .padding(.bottom, 16)
+                .padding(.horizontal, 24)
+                .padding(.top, 12)
+                .padding(.bottom, 24)
             }
-            .skyMSPageHeader(title: "歌曲改词", sub: "保留原曲旋律与演唱，只替换歌词重唱") {
+            .skyMSPageHeader(title: "歌曲改词", sub: "保留原曲旋律与演唱，只替换歌词重唱", icon: "text.quote") {
                 if backend.running {
                     ProgressView().controlSize(.small)
                     Button("终止") { backend.stop() }.tint(.red)
                 }
                 if let first = outputs.first { OpenPathButton(path: first, title: "打开结果") }
                 Button("开始改词") { runLyricEdit() }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(SkyMSPrimaryButtonStyle())
                     .keyboardShortcut(.return)
                     .disabled(!canRun)
             }
-            RunProgress().padding(.horizontal, 22)
-            CompactLog().padding(.horizontal, 22).padding(.bottom, 14)
+            RunProgress().padding(.horizontal, 24)
+            CompactLog().padding(.horizontal, 24).padding(.bottom, 14)
         }
         .onAppear {
             try? FileManager.default.createDirectory(atPath: outputDir, withIntermediateDirectories: true)

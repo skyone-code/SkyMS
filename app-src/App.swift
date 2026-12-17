@@ -422,7 +422,7 @@ struct PythonInstallSheet: View {
                 Button("退出") { NSApp.terminate(nil) }
                 Spacer()
                 Button("下载并安装 Python 3.13") { runtime.install() }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(SkyMSPrimaryButtonStyle())
                     .disabled({ if case .installing = runtime.phase { return true }; return false }())
             }
         }
@@ -551,6 +551,7 @@ struct ContentView: View {
             detailView
         }
         .skyMSPageBackground()
+        .tint(SkyMSTheme.accent)
         .environmentObject(backend)
         .environmentObject(appState)
         .environmentObject(sourceStore)
@@ -571,17 +572,44 @@ struct ContentView: View {
         }
     }
 
-    // MARK: 侧边栏（参照 SkyCC：全高玻璃 + 上探标题栏 + 分组 List）
+    // MARK: 侧边栏（参照 SkyCC 默认模式：全高毛玻璃 + 自定义分组导航）
 
     private var sidebar: some View {
         VStack(spacing: 0) {
             appHeaderRow
-                .padding(.horizontal, 28)
-            sidebarNavList
+            ScrollView {
+                VStack(spacing: 2) {
+                    ForEach(pageGroups, id: \.0) { group in
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(group.0)
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 10)
+                                .padding(.top, 14)
+                                .padding(.bottom, 4)
+                            ForEach(group.1) { page in
+                                SkyMSSidebarNavButton(page: page, selected: appState.tab == page.id) {
+                                    appState.tab = page.id
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.bottom, 12)
+            }
+            .scrollIndicators(.hidden)
+            sidebarStatusFooter
         }
-        .navigationSplitViewColumnWidth(min: 210, ideal: 232, max: 270)
+        .navigationSplitViewColumnWidth(min: 218, ideal: 238, max: 272)
         .skyMSSidebarGlass()
         .skyMSSidebarTopExtend()
+        .overlay(alignment: .trailing) {
+            Rectangle()
+                .fill(Color.primary.opacity(0.07))
+                .frame(width: 1)
+                .ignoresSafeArea()
+        }
     }
 
     private var appHeaderRow: some View {
@@ -598,62 +626,48 @@ struct ContentView: View {
                 Text("Sky MS").font(.title3.weight(.bold))
             }
         }
+        .padding(.horizontal, 28)
         .padding(.vertical, 10)
         .padding(.top, 65)
     }
 
-    private var sidebarNavList: some View {
-        List(selection: $appState.tab) {
-            ForEach(pageGroups, id: \.0) { group in
-                Section {
-                    ForEach(group.1) { page in
-                        navRow(page)
-                            .tag(page.id)
-                            .listRowSeparator(.hidden)
-                    }
-                } header: {
-                    Text(group.0)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                }
-            }
-        }
-        .scrollContentBackground(.hidden)
-        .safeAreaInset(edge: .bottom) {
-            if backend.running {
-                HStack(spacing: 6) {
-                    ProgressView().controlSize(.mini)
-                    Text("任务运行中").font(.caption).foregroundStyle(.secondary)
-                    Spacer()
-                }
-                .padding(.horizontal, 16).padding(.vertical, 10)
-            }
-        }
+    private var statusColor: Color {
+        backend.running ? .orange : .green
     }
 
-    private func navRow(_ page: SkyMSPageInfo) -> some View {
-        let selected = appState.tab == page.id
-        let selectedText = Color(nsColor: .alternateSelectedControlTextColor)
-        return HStack(spacing: 9) {
-            Image(systemName: page.icon)
-                .font(.body.weight(.medium))
-                .symbolRenderingMode(.monochrome)
-                .foregroundStyle(selected ? selectedText : Color.accentColor)
-                .frame(width: 20, alignment: .center)
-                .accessibilityHidden(true)
-            Text(page.title)
-                .font(.body.weight(selected ? .medium : .regular))
-                .foregroundStyle(selected ? selectedText : Color.primary)
-                .lineLimit(1)
-            Spacer(minLength: 0)
+    private var sidebarStatusFooter: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 9) {
+                ZStack {
+                    Circle().fill(statusColor.opacity(0.18)).frame(width: 24, height: 24)
+                    Circle().fill(statusColor).frame(width: 7, height: 7)
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(backend.running ? "任务运行中" : "引擎空闲")
+                        .font(.caption.weight(.semibold))
+                    Text(backend.running ? (backend.progressLabel.isEmpty ? "正在处理音频" : backend.progressLabel) : "本地离线运行")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            if backend.running {
+                ProgressView(value: max(0, min(1, backend.progress)))
+                    .progressViewStyle(.linear)
+            }
         }
-        .padding(.vertical, 4)
-        .frame(minHeight: 28)
-        .contentShape(Rectangle())
-        .help(page.sub)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text(page.title))
-        .accessibilityHint(Text(page.sub))
+        .padding(11)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color.primary.opacity(0.055))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.6)
+        )
+        .padding(.horizontal, 12)
+        .padding(.bottom, 12)
     }
 
     // MARK: 详情页
@@ -671,6 +685,60 @@ struct ContentView: View {
         case 8: LyricEditView()
         default: MSSTView()
         }
+    }
+}
+
+struct SkyMSSidebarNavButton: View {
+    let page: SkyMSPageInfo
+    let selected: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                ZStack {
+                    if selected {
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(SkyMSTheme.tileGradient)
+                    } else {
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(Color.primary.opacity(hovering ? 0.10 : 0.055))
+                    }
+                    Image(systemName: page.icon)
+                        .font(.callout.weight(.medium))
+                        .symbolRenderingMode(.monochrome)
+                        .foregroundStyle(selected ? Color.white : (hovering ? Color.primary : Color.secondary))
+                }
+                .frame(width: 26, height: 26)
+                .shadow(color: selected ? SkyMSTheme.accent.opacity(0.30) : .clear, radius: 5, x: 0, y: 2)
+                .accessibilityHidden(true)
+
+                Text(page.title)
+                    .font(.callout.weight(selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? Color.primary : Color.primary.opacity(hovering ? 1 : 0.82))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(selected ? Color.accentColor.opacity(0.16) : (hovering ? Color.primary.opacity(0.045) : Color.clear))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(selected ? Color.accentColor.opacity(0.24) : Color.clear, lineWidth: 0.7)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(page.sub)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text(page.title))
+        .accessibilityHint(Text(page.sub))
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -814,17 +882,35 @@ struct PathField: View {
 }
 struct SectionBox<Content: View>: View {
     let title: String
+    let icon: String?
     let content: () -> Content
-    init(_ title: String, @ViewBuilder content: @escaping () -> Content) { self.title = title; self.content = content }
+    init(_ title: String, icon: String? = nil, @ViewBuilder content: @escaping () -> Content) {
+        self.title = title
+        self.icon = icon
+        self.content = content
+    }
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.body.weight(.semibold)).foregroundColor(.secondary)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                    .fill(SkyMSTheme.accentGradient)
+                    .frame(width: 3, height: 14)
+                if let icon {
+                    Image(systemName: icon)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(SkyMSTheme.accent)
+                }
+                Text(title)
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(.primary)
+                Spacer(minLength: 0)
+            }
             content()
         }
-        .padding(.horizontal, 16).padding(.vertical, 12)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(nsColor: .controlBackgroundColor).opacity(0.78)))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color(nsColor: .separatorColor).opacity(0.35), lineWidth: 0.8))
+        .skyMSCard()
     }
 }
 

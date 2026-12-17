@@ -100,6 +100,8 @@ enum SkyMSWindowStyle {
 
 struct SkyMSPageBackgroundModifier: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorScheme) private var colorScheme
+
     func body(content: Content) -> some View {
         ZStack {
             if reduceTransparency {
@@ -107,6 +109,27 @@ struct SkyMSPageBackgroundModifier: ViewModifier {
             } else {
                 SkyMSVibrancyView().ignoresSafeArea()
                 SkyMSChromeTheme.mistTint.opacity(0.35).ignoresSafeArea()
+                // 两团很轻的静态光晕，让毛玻璃底下有层次，不使用动态模糊。
+                RadialGradient(
+                    colors: [
+                        Color(red: 0.28, green: 0.56, blue: 1.0).opacity(colorScheme == .dark ? 0.16 : 0.10),
+                        Color.clear
+                    ],
+                    center: .topTrailing,
+                    startRadius: 0,
+                    endRadius: 620
+                )
+                .ignoresSafeArea()
+                RadialGradient(
+                    colors: [
+                        Color(red: 0.55, green: 0.36, blue: 1.0).opacity(colorScheme == .dark ? 0.11 : 0.07),
+                        Color.clear
+                    ],
+                    center: .bottomLeading,
+                    startRadius: 0,
+                    endRadius: 560
+                )
+                .ignoresSafeArea()
             }
             content
         }
@@ -137,32 +160,48 @@ extension View {
     /// 页头标题栏：safeAreaBar 自绘条，内容可从其下滚过。
     /// 顺序固定：ignoresSafeArea 套在 safeAreaBar 外层；trailing 加 fixedSize 防按钮截断。
     @ViewBuilder
-    func skyMSPageHeader<Trailing: View>(title: String, sub: String,
+    func skyMSPageHeader<Trailing: View>(title: String, sub: String, icon: String = "sparkles",
                                         @ViewBuilder trailing: () -> Trailing) -> some View {
         let trailingView = trailing()
-        let titleStack = VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-                .font(.title2.weight(.semibold))
-                .foregroundStyle(.primary)
-                .lineLimit(1)
-            Text(sub)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+        let iconTile = ZStack {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(SkyMSTheme.tileGradient)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.28), lineWidth: 0.8)
+            Image(systemName: icon)
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(.white)
         }
-        .padding(.leading, 18)
+        .frame(width: 44, height: 44)
+        .shadow(color: SkyMSTheme.accent.opacity(0.32), radius: 10, x: 0, y: 5)
+        .accessibilityHidden(true)
+
+        let titleStack = HStack(alignment: .center, spacing: 13) {
+            iconTile
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.title.weight(.bold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Text(sub)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
         if #available(macOS 26.0, *) {
             let trailingStyled = trailingView
                 .fixedSize(horizontal: true, vertical: false)
-                .padding(.trailing, 36)
-            let bar = HStack(alignment: .top, spacing: 12) {
+            let bar = HStack(alignment: .center, spacing: 12) {
                 titleStack
-                Spacer(minLength: 8)
+                Spacer(minLength: 12)
                 trailingStyled
             }
-            .padding(.top, 22)
-            .padding(.bottom, 6)
-            .frame(maxWidth: .infinity, alignment: .top)
+            .padding(.leading, 22)
+            .padding(.trailing, 30)
+            .padding(.top, 16)
+            .padding(.bottom, 10)
+            .frame(maxWidth: .infinity, alignment: .center)
             self
                 .safeAreaBar(edge: .top) { bar }
                 .ignoresSafeArea(.container, edges: .top)
@@ -171,8 +210,8 @@ extension View {
         }
     }
 
-    func skyMSPageHeader(title: String, sub: String) -> some View {
-        skyMSPageHeader(title: title, sub: sub) { EmptyView() }
+    func skyMSPageHeader(title: String, sub: String, icon: String = "sparkles") -> some View {
+        skyMSPageHeader(title: title, sub: sub, icon: icon) { EmptyView() }
     }
 }
 
@@ -180,9 +219,20 @@ private struct SkyMSSidebarTintModifier: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     func body(content: Content) -> some View {
         content.background(
-            Color(nsColor: reduceTransparency ? .windowBackgroundColor : .underPageBackgroundColor)
-                .opacity(reduceTransparency ? 0.96 : 0.32),
-            ignoresSafeAreaEdges: [.top, .bottom]
+            ZStack {
+                Color(nsColor: reduceTransparency ? .windowBackgroundColor : .underPageBackgroundColor)
+                    .opacity(reduceTransparency ? 0.96 : 0.34)
+                LinearGradient(
+                    colors: [
+                        Color.white.opacity(reduceTransparency ? 0 : 0.055),
+                        Color.clear,
+                        Color.black.opacity(reduceTransparency ? 0 : 0.045)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            }
+            .ignoresSafeArea(edges: [.top, .bottom])
         )
     }
 }

@@ -111,7 +111,6 @@ struct MSSTView: View {
             }
             Spacer(minLength: 0)
         }
-        .fixedSize(horizontal: true, vertical: false)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -210,11 +209,11 @@ struct MSSTView: View {
                     }
                 }
                 }
-                .padding(.horizontal, 22)
-                .padding(.top, 8)
-                .padding(.bottom, 16)
+                .padding(.horizontal, 24)
+                .padding(.top, 12)
+                .padding(.bottom, 24)
             }
-            .skyMSPageHeader(title: "人声分离", sub: engine == "msst" ? "MSST 四级串联 · 自动衔接下一级输入" : "PyMSS 统一推理 · 复用本地 MSST 权重与配置") {
+            .skyMSPageHeader(title: "人声分离", sub: engine == "msst" ? "MSST 四级串联 · 自动衔接下一级输入" : "PyMSS 统一推理 · 复用本地 MSST 权重与配置", icon: "waveform") {
                 Picker("", selection: $engine) {
                     Text("MSST").tag("msst")
                     Text("PyMSS").tag("pymss")
@@ -224,11 +223,11 @@ struct MSSTView: View {
                     Button("终止") { backend.stop() }.tint(.red)
                 }
                 Button("开始分离") { if engine == "msst" { run() } else { runPyMSS() } }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(SkyMSPrimaryButtonStyle())
                     .disabled(backend.running || (engine == "msst" ? (input.isEmpty || (vocal.isEmpty && kara.isEmpty && reverb.isEmpty && other.isEmpty)) : (pymssInput.isEmpty || pymssModel.isEmpty)))
             }
-            RunProgress().padding(.horizontal, 22)
-            CompactLog().padding(.horizontal, 22).padding(.bottom, 14)
+            RunProgress().padding(.horizontal, 24)
+            CompactLog().padding(.horizontal, 24).padding(.bottom, 14)
         }
         .onAppear {
             store.load()
@@ -376,7 +375,7 @@ struct ConfigEditorView: View {
                     }.tag(k)
                 }
             }.padding(.horizontal, 8)
-            HStack { Spacer(); Button("完成") { store.save(); dismiss() }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction) }.padding(.horizontal, 16).padding(.bottom, 12)
+            HStack { Spacer(); Button("完成") { store.save(); dismiss() }.buttonStyle(SkyMSPrimaryButtonStyle()).keyboardShortcut(.defaultAction) }.padding(.horizontal, 16).padding(.bottom, 12)
         }
         .sheet(isPresented: $showEdit, onDismiss: { store.save() }) {
             ModelEditSheet(store: store, cat: cat, original: editingName).frame(width: 640, height: 440)
@@ -428,7 +427,7 @@ struct ModelEditSheet: View {
             HStack {
                 Spacer()
                 Button("取消") { dismiss() }
-                Button("保存") { save(); dismiss() }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(name.isEmpty)
+                Button("保存") { save(); dismiss() }.buttonStyle(SkyMSPrimaryButtonStyle()).keyboardShortcut(.defaultAction).disabled(name.isEmpty)
             }.padding(.horizontal, 16).padding(.bottom, 12)
         }
         .onAppear {

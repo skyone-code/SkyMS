@@ -16,18 +16,18 @@ struct SVCToolsView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     sliceSection
                 }
-                .padding(.horizontal, 22)
-                .padding(.top, 8)
-                .padding(.bottom, 16)
+                .padding(.horizontal, 24)
+                .padding(.top, 12)
+                .padding(.bottom, 24)
             }
-            .skyMSPageHeader(title: "小工具", sub: "智能音频切片") {
+            .skyMSPageHeader(title: "小工具", sub: "智能音频切片", icon: "wrench.and.screwdriver") {
                 if backend.running {
                     ProgressView().controlSize(.small)
                     Button("终止") { backend.stop() }.tint(.red)
                 }
             }
-            RunProgress().padding(.horizontal, 22)
-            CompactLog().padding(.horizontal, 22).padding(.bottom, 14)
+            RunProgress().padding(.horizontal, 24)
+            CompactLog().padding(.horizontal, 24).padding(.bottom, 14)
         }
         .onAppear {
             DispatchQueue.main.async { NSApp.keyWindow?.makeFirstResponder(nil) }
@@ -56,7 +56,7 @@ struct SVCToolsView: View {
                 Spacer()
                 Button("开始切片") {
                     backend.run("./svc-macos", [ROOT + "/app-src/svc_bridge.py", "slice", bridgeJSON(["input":sliceIn,"output":sliceOut,"max_sec":maxSec,"min_sec":minSec,"min_silence":minSil,"max_silence_kept":maxKept])])
-                }.buttonStyle(.borderedProminent).disabled(backend.running || sliceIn.isEmpty)
+                }.buttonStyle(SkyMSPrimaryButtonStyle()).disabled(backend.running || sliceIn.isEmpty)
             }
         }
     }

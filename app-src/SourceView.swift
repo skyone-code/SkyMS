@@ -83,7 +83,7 @@ struct SourceView: View {
                         CompactRow("搜索关键词") {
                             TextField("输入歌名、歌手或关键词", text: $store.keyword).textFieldStyle(.roundedBorder).frame(width: 340)
                                 .onSubmit { search() }
-                            Button("搜索") { search() }.buttonStyle(.borderedProminent).disabled(searching || store.keyword.trimmingCharacters(in: .whitespaces).isEmpty)
+                            Button("搜索") { search() }.buttonStyle(SkyMSPrimaryButtonStyle()).disabled(searching || store.keyword.trimmingCharacters(in: .whitespaces).isEmpty)
                             if searching { ProgressView().controlSize(.small) }
                         }
                         CompactRow("歌曲分类", help: "区分原创 / 翻唱 / 伴奏") {
@@ -151,15 +151,15 @@ struct SourceView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 22)
-                .padding(.top, 8)
-                .padding(.bottom, 16)
+                .padding(.horizontal, 24)
+                .padding(.top, 12)
+                .padding(.bottom, 24)
             }
-            .skyMSPageHeader(title: "音源", sub: "可扩展音源适配层 · 当前接入 5sing · 搜索、试听、下载并接入分离与翻唱") {
+            .skyMSPageHeader(title: "音源", sub: "可扩展音源适配层 · 当前接入 5sing · 搜索、试听、下载并接入分离与翻唱", icon: "music.note.list") {
                 if !store.downloadedPath.isEmpty {
                     Button("在访达显示") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: store.downloadedPath)]) }
                     Button("前往人声分离") { appState.tab = 0 }
-                    Button("前往一键翻唱") { appState.tab = 4 }.buttonStyle(.borderedProminent)
+                    Button("前往一键翻唱") { appState.tab = 4 }.buttonStyle(SkyMSPrimaryButtonStyle())
                 }
             }
             if !store.downloadedPath.isEmpty {
@@ -168,7 +168,7 @@ struct SourceView: View {
                     Text("已下载并接入：\(store.downloadedName)").font(.caption).lineLimit(1)
                     Spacer()
                 }
-                .padding(.horizontal, 22)
+                .padding(.horizontal, 24)
             }
         }
         .onAppear {

@@ -183,6 +183,7 @@ struct ModelView: View {
     @EnvironmentObject var store: ModelStore
     @State var tab = (ProcessInfo.processInfo.environment["SKYMS_MODEL_TAB"] ?? ProcessInfo.processInfo.environment["MSST_SVC_MODEL_TAB"]) ?? "msst"
     @State var msstFilter = "all"
+    @State var msstLocalQuery = ""
     @State var pymssQuery = ""
     @State var pymssCategory = "all"
     @State var remoteQuery = ""
@@ -230,7 +231,16 @@ struct ModelView: View {
         "dereverb_mel_band_roformer_mono_anvuew_sdr_20.4029.ckpt",
     ]
     var msstFiltered: [[String: Any]] {
-        let base = msstFilter == "all" ? store.msst : store.msst.filter { ($0["category"] as? String) == msstFilter }
+        let q = msstLocalQuery.trimmingCharacters(in: .whitespaces).lowercased()
+        let base = store.msst.filter { item in
+            if msstFilter != "all" && (item["category"] as? String) != msstFilter { return false }
+            if q.isEmpty { return true }
+            let n = (item["name"] as? String ?? "").lowercased()
+            let t = (item["type"] as? String ?? "").lowercased()
+            let d = (item["desc"] as? String ?? "").lowercased()
+            let c = (item["category_label"] as? String ?? "").lowercased()
+            return n.contains(q) || t.contains(q) || d.contains(q) || c.contains(q)
+        }
         func rank(_ item: [String: Any]) -> Int {
             let n = item["name"] as? String ?? ""
             return msstPinnedOrder.firstIndex(of: n) ?? msstPinnedOrder.count
@@ -303,48 +313,48 @@ struct ModelView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 8) {
-                        if tab == "msst" {
-                            FixedPicker(options: filterOpts, selection: $msstFilter, width: 130)
-                            TextField("搜索仓库模型…", text: $remoteQuery)
-                                .textFieldStyle(.roundedBorder).frame(width: 150)
-                            FixedPicker(options: [("all", "全部分类")] + remoteCategories.map { ($0, $0) },
-                                        selection: $remoteCategory, width: 150)
-                        } else if tab == "pymss" {
-                            TextField("搜索 PyMSS 模型…", text: $pymssQuery)
-                                .textFieldStyle(.roundedBorder).frame(width: 160)
-                            FixedPicker(options: [("all", "全部分类")] + pymssCategories.map { ($0, $0) },
-                                        selection: $pymssCategory, width: 160)
-                        } else if tab == "lyric" {
-                            Text("改词模型权重统一放在用户模型目录，不随 App 打包").font(.caption).foregroundColor(.secondary)
-                        } else {
-                            TextField("搜索 SVC 模型站（魔搭）…", text: $svcHubQuery)
-                                .textFieldStyle(.roundedBorder).frame(width: 190)
-                            Button("搜索") { store.loadSvcHub(q: svcHubQuery) }.disabled(store.svcHubLoading)
-                            Toggle("仅显示可下载", isOn: $svcHubOnlyCompatible).toggleStyle(.checkbox).font(.caption)
+                        Button {
+                            store.refresh()
+                        } label: {
+                            Label("刷新本地列表", systemImage: "arrow.clockwise")
                         }
-                        Spacer(minLength: 8)
-                        if tab == "msst" {
-                            Toggle("仅未安装", isOn: $onlyMissingRemote).toggleStyle(.checkbox).font(.caption)
-                            Button(store.remoteLoading ? "刷新仓库…" : "刷新仓库") { store.loadRemote(force: true) }
-                                .disabled(store.remoteLoading)
-                        }
-                        Toggle("多选", isOn: $multiSelect).toggleStyle(.checkbox).font(.caption)
-                            .onChange(of: multiSelect) { _, v in if !v { selected.removeAll() } }
-                        Button("刷新列表") { store.refresh() }.disabled(store.busy)
-                        Button("打开模型目录") {
+                        .disabled(store.busy)
+                        Button {
                             let p = currentPath
                             if FileManager.default.fileExists(atPath: p) { NSWorkspace.shared.open(URL(fileURLWithPath: p)) }
-                        }.disabled(store.busy)
+                        } label: {
+                            Label("打开模型目录", systemImage: "folder")
+                        }
+                        .disabled(store.busy)
+                        Spacer(minLength: 8)
+                        Text("本地模型与云端列表分开显示")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        Button {
+                            if multiSelect { selected.removeAll() }
+                            withAnimation(.easeInOut(duration: 0.15)) { multiSelect.toggle() }
+                        } label: {
+                            Label(multiSelect ? "退出多选" : "多选", systemImage: multiSelect ? "checkmark.circle.fill" : "checklist")
+                        }
+                        .buttonStyle(SkyMSToggleChipStyle(active: multiSelect))
+                        .help("进入多选后可全选当前列表，并批量下载、导出或删除")
                     }
-                    .fixedSize(horizontal: true, vertical: false)
                     .frame(maxWidth: .infinity, alignment: .leading)
 
                     if multiSelect {
-                        HStack(spacing: 8) {
-                            Text("已选 \(selected.count) 项").font(.caption).foregroundColor(.secondary)
-                            Button("全选当前列表") { selected.formUnion(visibleSelectableKeys) }
-                            Button("清空") { selected.removeAll() }
-                            Spacer()
+                        HStack(spacing: 10) {
+                            HStack(spacing: 6) {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundStyle(SkyMSTheme.accent)
+                                Text(selected.isEmpty ? "未选择模型" : "已选 \(selected.count) 项")
+                                    .font(.callout.weight(.semibold))
+                            }
+                            Button(allVisibleSelected ? "取消全选" : "全选当前列表（\(visibleSelectableKeys.count)）") { toggleSelectAllVisible() }
+                                .disabled(visibleSelectableKeys.isEmpty)
+                            if !selected.isEmpty {
+                                Button("清空") { selected.removeAll() }
+                            }
+                            Spacer(minLength: 8)
                             Button("下载所选（\(selectedDownloadTasks.count)）") { startBatchDownload() }
                                 .disabled(store.busy || selectedDownloadTasks.isEmpty)
                             Button("导出所选（\(selectedExportTargets.count)）") { startBatchExport() }
@@ -353,8 +363,16 @@ struct ModelView: View {
                                 .disabled(store.busy || selectedDeleteTargets.isEmpty)
                                 .tint(.red)
                         }
-                        .controlSize(.small)
-                        .padding(.vertical, 1)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 9)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(SkyMSTheme.accent.opacity(0.10))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(SkyMSTheme.accent.opacity(0.30), lineWidth: 0.8)
+                        )
                     }
 
                     if tab == "msst" {
@@ -369,11 +387,11 @@ struct ModelView: View {
                         svcHubSection
                     }
                 }
-                .padding(.horizontal, 22)
-                .padding(.top, 8)
+                .padding(.horizontal, 24)
+                .padding(.top, 12)
                 .padding(.bottom, 14)
             }
-            .skyMSPageHeader(title: "模型管理", sub: "统一管理 MSST / PyMSS / SVC / 改词模型：拉取、导入、导出、删除") {
+            .skyMSPageHeader(title: "模型管理", sub: "统一管理 MSST / PyMSS / SVC / 改词模型：拉取、导入、导出、删除", icon: "shippingbox") {
                 Picker("", selection: $tab) {
                     Text("MSST 模型").tag("msst")
                     Text("PyMSS 模型").tag("pymss")
@@ -383,7 +401,7 @@ struct ModelView: View {
                 if store.busy { ProgressView().controlSize(.small) }
                 if tab != "pymss" {
                     Button("导入模型…") { showImport = true }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(SkyMSPrimaryButtonStyle())
                         .disabled(store.busy)
                 }
             }
@@ -394,7 +412,7 @@ struct ModelView: View {
                     .foregroundColor(store.statusIsError ? .red : .secondary)
                     .lineLimit(2)
                     .textSelection(.enabled)
-                    .padding(.horizontal, 22).padding(.bottom, 12)
+                    .padding(.horizontal, 24).padding(.bottom, 12)
             }
         }
         .onAppear {
@@ -432,7 +450,19 @@ struct ModelView: View {
     }
 
     var msstSection: some View {
-        SectionBox("MSST 模型（\(msstFiltered.count)）") {
+        SectionBox("本地 MSST 模型（\(msstFiltered.count)）", icon: "internaldrive") {
+            HStack(spacing: 8) {
+                Image(systemName: "line.3.horizontal.decrease.circle").foregroundStyle(.secondary)
+                TextField("搜索本地 MSST 模型…", text: $msstLocalQuery)
+                    .textFieldStyle(.roundedBorder).frame(width: 220)
+                FixedPicker(options: filterOpts.map { ($0.0, $0.0 == "all" ? "本地全部分类" : $0.1) },
+                            selection: $msstFilter, width: 140)
+                if !msstLocalQuery.isEmpty || msstFilter != "all" {
+                    Button("清除筛选") { msstLocalQuery = ""; msstFilter = "all" }
+                }
+                Spacer()
+                Text("范围：仅本地模型").font(.caption).foregroundColor(.secondary)
+            }
             HStack(spacing: 8) {
                 Text("模型 / 类型 · 主轨 · 描述").font(.caption).foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: .leading)
                 Text("分类").font(.caption).foregroundColor(.secondary).frame(width: colCat, alignment: .leading)
@@ -486,6 +516,7 @@ struct ModelView: View {
                         .frame(width: colAction, alignment: .leading)
                     }
                     .padding(.vertical, 5).padding(.horizontal, 4)
+                    .background(rowHighlight("msst:" + name))
                     if idx < msstFiltered.count - 1 { Divider() }
                 }
             }
@@ -493,7 +524,19 @@ struct ModelView: View {
     }
 
     var msstRemoteSection: some View {
-        SectionBox("MSST 仓库模型（可拉取 \(remoteFiltered.count)）") {
+        SectionBox("云端仓库 · MSST 模型（可拉取 \(remoteFiltered.count)）", icon: "icloud.and.arrow.down") {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("搜索云端仓库模型…", text: $remoteQuery)
+                    .textFieldStyle(.roundedBorder).frame(width: 220)
+                FixedPicker(options: [("all", "仓库全部分类")] + remoteCategories.map { ($0, $0) },
+                            selection: $remoteCategory, width: 150)
+                Toggle("仅显示未安装", isOn: $onlyMissingRemote).toggleStyle(.checkbox).font(.caption)
+                Button(store.remoteLoading ? "刷新仓库…" : "刷新仓库") { store.loadRemote(force: true) }
+                    .disabled(store.remoteLoading)
+                Spacer()
+                Text("范围：仅云端仓库").font(.caption).foregroundColor(.secondary)
+            }
             if store.remoteLoading {
                 HStack(spacing: 6) { ProgressView().controlSize(.small); Text("正在读取仓库模型清单…").font(.caption).foregroundColor(.secondary) }
                     .padding(.vertical, 6)
@@ -506,7 +549,6 @@ struct ModelView: View {
                 Text("状态").font(.caption).foregroundColor(.secondary).frame(width: colStatus, alignment: .leading)
                 Text("大小").font(.caption).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
                 Text("操作").font(.caption).foregroundColor(.secondary).frame(width: 130, alignment: .leading)
-                Button("刷新仓库") { store.loadRemote(force: true) }.controlSize(.small).disabled(store.remoteLoading)
             }.padding(.horizontal, 4)
             Divider()
             if remoteFiltered.isEmpty && !store.remoteLoading {
@@ -547,6 +589,7 @@ struct ModelView: View {
                         }
                     }
                     .padding(.vertical, 5).padding(.horizontal, 4)
+                    .background(rowHighlight("remote:" + name))
                     if idx < remoteFiltered.count - 1 { Divider() }
                 }
             }
@@ -554,7 +597,19 @@ struct ModelView: View {
     }
 
     var pymssSection: some View {
-        SectionBox("PyMSS 模型（\(pymssFiltered.count) / \(store.pymss.count)）") {
+        SectionBox("本地 PyMSS 模型（\(pymssFiltered.count) / \(store.pymss.count)）", icon: "internaldrive") {
+            HStack(spacing: 8) {
+                Image(systemName: "line.3.horizontal.decrease.circle").foregroundStyle(.secondary)
+                TextField("搜索本地 PyMSS 模型…", text: $pymssQuery)
+                    .textFieldStyle(.roundedBorder).frame(width: 220)
+                FixedPicker(options: [("all", "本地全部分类")] + pymssCategories.map { ($0, $0) },
+                            selection: $pymssCategory, width: 150)
+                if !pymssQuery.isEmpty || pymssCategory != "all" {
+                    Button("清除筛选") { pymssQuery = ""; pymssCategory = "all" }
+                }
+                Spacer()
+                Text("范围：仅本地模型").font(.caption).foregroundColor(.secondary)
+            }
             HStack(spacing: 8) {
                 Text("模型 / 分类 · 类型").font(.caption).foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: .leading)
                 Text("状态").font(.caption).foregroundColor(.secondary).frame(width: colStatus, alignment: .leading)
@@ -609,6 +664,7 @@ struct ModelView: View {
                         }
                     }
                     .padding(.vertical, 5).padding(.horizontal, 4)
+                    .background(rowHighlight("pymss:" + name))
                     if idx < pymssFiltered.count - 1 { Divider() }
                 }
             }
@@ -616,7 +672,17 @@ struct ModelView: View {
     }
 
     var svcHubSection: some View {
-        SectionBox("SVC 模型站 · 魔搭 ModelScope（\(svcHubFiltered.count) / \(store.svcHub.count)）") {
+        SectionBox("云端模型站 · SVC（魔搭 ModelScope）（\(svcHubFiltered.count) / \(store.svcHub.count)）", icon: "globe") {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("搜索云端魔搭模型站…", text: $svcHubQuery)
+                    .textFieldStyle(.roundedBorder).frame(width: 220)
+                    .onSubmit { store.loadSvcHub(q: svcHubQuery) }
+                Button("搜索云端") { store.loadSvcHub(q: svcHubQuery) }.disabled(store.svcHubLoading)
+                Toggle("仅显示可下载", isOn: $svcHubOnlyCompatible).toggleStyle(.checkbox).font(.caption)
+                Spacer()
+                Text("范围：仅云端模型站").font(.caption).foregroundColor(.secondary)
+            }
             if store.svcHubLoading {
                 HStack(spacing: 6) { ProgressView().controlSize(.small); Text("正在搜索魔搭模型站…").font(.caption).foregroundColor(.secondary) }
                     .padding(.vertical, 6)
@@ -682,6 +748,7 @@ struct ModelView: View {
                             }
                         }
                         .padding(.vertical, 5).padding(.horizontal, 4)
+                        .background(rowHighlight("hub:" + repo + "::" + name))
                         if idx < svcHubFiltered.count - 1 { Divider() }
                     }
                 }
@@ -691,7 +758,7 @@ struct ModelView: View {
 
     var svcPretrainSection: some View {
         let installedCount = store.svcPretrain.filter { ($0["installed"] as? Bool) == true }.count
-        return SectionBox("SVC 底模 / 运行组件（\(installedCount) / \(store.svcPretrain.count)）") {
+        return SectionBox("本地 SVC 底模 / 运行组件（\(installedCount) / \(store.svcPretrain.count)）", icon: "internaldrive") {
             Text("推理运行所需的编码器、F0 预测器与声码器；不含训练底模与用户自装音色模型。已有文件会自动识别。")
                 .font(.caption).foregroundColor(.secondary)
             if store.svcPretrainLoading {
@@ -771,6 +838,7 @@ struct ModelView: View {
                             }
                         }
                         .padding(.vertical, 5).padding(.horizontal, 4)
+                        .background(rowHighlight("pre:" + id))
                         if idx < store.svcPretrain.count - 1 { Divider() }
                     }
                 }
@@ -780,7 +848,7 @@ struct ModelView: View {
 
     var svcTrainPretrainSection: some View {
         let installedCount = store.svcTrainPretrain.filter { ($0["installed"] as? Bool) == true }.count
-        return SectionBox("SVC 训练底模（\(installedCount) / \(store.svcTrainPretrain.count)）") {
+        return SectionBox("本地 SVC 训练底模（\(installedCount) / \(store.svcTrainPretrain.count)）", icon: "internaldrive") {
             Text("So-VITS 与扩散模型训练用的预训练底模（G_0.pth / D_0.pth / model_0.pt）；安装到 pre_trained_model，与训练页自动装载路径一致。")
                 .font(.caption).foregroundColor(.secondary)
             if store.svcTrainPretrainLoading {
@@ -854,6 +922,7 @@ struct ModelView: View {
                             }
                         }
                         .padding(.vertical, 5).padding(.horizontal, 4)
+                        .background(rowHighlight("tpre:" + id))
                         if idx < store.svcTrainPretrain.count - 1 { Divider() }
                     }
                 }
@@ -863,7 +932,7 @@ struct ModelView: View {
 
     var lyricSection: some View {
         let installedCount = store.lyric.filter { ($0["installed"] as? Bool) == true }.count
-        return SectionBox("改词模型 / 运行组件（\(installedCount) / \(store.lyric.count)）") {
+        return SectionBox("本地改词模型 / 运行组件（\(installedCount) / \(store.lyric.count)）", icon: "internaldrive") {
             Text("歌曲改词引擎所需的模型与中文 G2P 资源；不随 App 打包，全部存放在用户模型目录，可按组件下载、导入、导出和删除。")
                 .font(.caption).foregroundColor(.secondary)
             if store.lyric.isEmpty && !store.localLoading {
@@ -948,6 +1017,7 @@ struct ModelView: View {
                             }
                         }
                         .padding(.vertical, 5).padding(.horizontal, 4)
+                        .background(rowHighlight("lyric:" + id))
                         if idx < store.lyric.count - 1 { Divider() }
                     }
                 }
@@ -959,7 +1029,7 @@ struct ModelView: View {
         VStack(alignment: .leading, spacing: 10) {
             svcTrainPretrainSection
             svcPretrainSection
-            SectionBox("SVC 推理模型（\(store.svc.count)）") {
+            SectionBox("本地 SVC 推理模型（\(store.svc.count)）", icon: "internaldrive") {
                 HStack(spacing: 8) {
                     Text("模型 / 配置文件").font(.caption).foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: .leading)
                     Text("配置").font(.caption).foregroundColor(.secondary).frame(width: colStatus, alignment: .leading)
@@ -995,12 +1065,13 @@ struct ModelView: View {
                             .frame(width: colAction, alignment: .leading)
                         }
                         .padding(.vertical, 6).padding(.horizontal, 4)
+                        .background(rowHighlight("svc:" + name))
                         if idx < store.svc.count - 1 { Divider() }
                     }
                 }
             }
 
-            SectionBox("SVC 扩散模型（\(store.diffusions.count)）") {
+            SectionBox("本地 SVC 扩散模型（\(store.diffusions.count)）", icon: "internaldrive") {
                 HStack(spacing: 8) {
                     Text("扩散模型 / 配置文件").font(.caption).foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: .leading)
                     Text("配置").font(.caption).foregroundColor(.secondary).frame(width: colStatus, alignment: .leading)
@@ -1036,6 +1107,7 @@ struct ModelView: View {
                             .frame(width: colAction, alignment: .leading)
                         }
                         .padding(.vertical, 6).padding(.horizontal, 4)
+                        .background(rowHighlight("diff:" + name))
                         if idx < store.diffusions.count - 1 { Divider() }
                     }
                 }
@@ -1059,11 +1131,52 @@ struct ModelView: View {
         }
     }
 
+    var allVisibleSelected: Bool {
+        let keys = visibleSelectableKeys
+        return !keys.isEmpty && keys.allSatisfy { selected.contains($0) }
+    }
+
+    func toggleSelectAllVisible() {
+        let keys = visibleSelectableKeys
+        if allVisibleSelected {
+            selected.subtract(keys)
+        } else {
+            selected.formUnion(keys)
+        }
+    }
+
+    func rowHighlight(_ key: String) -> some View {
+        RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .fill(multiSelect && selected.contains(key) ? Color.accentColor.opacity(0.12) : Color.clear)
+    }
+
     @ViewBuilder func selBox(_ key: String) -> some View {
-        Toggle("", isOn: Binding(
-            get: { selected.contains(key) },
-            set: { v in if v { selected.insert(key) } else { selected.remove(key) } }
-        )).toggleStyle(.checkbox).labelsHidden()
+        let on = selected.contains(key)
+        Button {
+            if on { selected.remove(key) } else { selected.insert(key) }
+        } label: {
+            ZStack {
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .fill(Color.primary.opacity(0.06))
+                if on {
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(SkyMSTheme.accentGradient)
+                }
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .strokeBorder(on ? Color.white.opacity(0.35) : Color.primary.opacity(0.25), lineWidth: 1)
+                if on {
+                    Image(systemName: "checkmark")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(.white)
+                }
+            }
+            .frame(width: 18, height: 18)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(on ? "取消选择" : "选择该项")
+        .accessibilityLabel(Text(on ? "取消选择" : "选择该项"))
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     var visibleSelectableKeys: [String] {
@@ -1546,7 +1659,7 @@ struct ModelImportSheet: View {
                 Spacer()
                 Button("取消") { dismiss() }.disabled(busy)
                 Button(busy ? "正在导入…" : "导入") { submit() }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(SkyMSPrimaryButtonStyle())
                     .disabled(busy || weight.isEmpty || config.isEmpty)
             }
             }

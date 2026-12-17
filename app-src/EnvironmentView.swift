@@ -99,11 +99,11 @@ struct EnvironmentView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 22)
-                .padding(.top, 8)
-                .padding(.bottom, 16)
+                .padding(.horizontal, 24)
+                .padding(.top, 12)
+                .padding(.bottom, 24)
             }
-            .skyMSPageHeader(title: "环境", sub: "Sky MS 运行环境状态 · 组件发布页") {
+            .skyMSPageHeader(title: "环境", sub: "Sky MS 运行环境状态 · 组件发布页", icon: "cpu") {
                 if loading { ProgressView().controlSize(.small) }
                 Button("刷新") { reload() }
             }

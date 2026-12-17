@@ -102,7 +102,6 @@ struct SVCInferView: View {
             Button("恢复默认") { resetDefaults() }.help("恢复 SVC 推理默认参数并清除记忆")
             Spacer(minLength: 0)
         }
-        .fixedSize(horizontal: true, vertical: false)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -200,8 +199,15 @@ struct SVCInferView: View {
                                     .font(.caption.weight(.semibold))
                                     .foregroundStyle(.secondary)
                                     .rotationEffect(.degrees(showAdvanced ? 90 : 0))
-                                Text("高级设置").font(.body.weight(.semibold)).foregroundStyle(.primary)
-                                Text("一般不动").font(.caption).foregroundStyle(.secondary)
+                                Image(systemName: "slider.horizontal.3")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(SkyMSTheme.accent)
+                                Text("高级设置").font(.callout.weight(.semibold)).foregroundStyle(.primary)
+                                Text("一般不动")
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 7).padding(.vertical, 2)
+                                    .background(Capsule().fill(Color.primary.opacity(0.07)))
                                 Spacer()
                             }
                             .contentShape(Rectangle())
@@ -238,26 +244,25 @@ struct SVCInferView: View {
                             .padding(.top, 2)
                         }
                     }
-                    .padding(.horizontal, 16).padding(.vertical, 12)
+                    .padding(.horizontal, 16).padding(.vertical, 14)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(nsColor: .controlBackgroundColor).opacity(0.78)))
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color(nsColor: .separatorColor).opacity(0.35), lineWidth: 0.8))
+                    .skyMSCard()
                 }
-                .padding(.horizontal, 22)
-                .padding(.top, 8)
-                .padding(.bottom, 16)
+                .padding(.horizontal, 24)
+                .padding(.top, 12)
+                .padding(.bottom, 24)
             }
-            .skyMSPageHeader(title: "歌声转换", sub: secondMode ? "独立目录模式 · 模型/配置读取自 ./models" : "工作目录模式 · ./logs/44k 与 ./configs") {
+            .skyMSPageHeader(title: "歌声转换", sub: secondMode ? "独立目录模式 · 模型/配置读取自 ./models" : "工作目录模式 · ./logs/44k 与 ./configs", icon: "music.note") {
                 Toggle("独立目录模式", isOn: $secondMode).toggleStyle(.switch).controlSize(.small)
                     .onChange(of: secondMode) { refreshAndDefaults(force: true) }
                 if backend.running {
                     ProgressView().controlSize(.small)
                     Button("终止") { backend.stop() }.tint(.red)
                 }
-                Button("开始转换") { infer() }.buttonStyle(.borderedProminent).disabled(backend.running || inputs.isEmpty || model.isEmpty)
+                Button("开始转换") { infer() }.buttonStyle(SkyMSPrimaryButtonStyle()).disabled(backend.running || inputs.isEmpty || model.isEmpty)
             }
-            RunProgress().padding(.horizontal, 22)
-            CompactLog().padding(.horizontal, 22).padding(.bottom, 14)
+            RunProgress().padding(.horizontal, 24)
+            CompactLog().padding(.horizontal, 24).padding(.bottom, 14)
         }
         .onAppear {
             refreshAndDefaults(force: false)
@@ -444,7 +449,7 @@ struct SVCTrainView: View {
                             Spacer()
                             Button("数据预处理") {
                                 backend.run("./svc-macos", [ROOT + "/app-src/svc_bridge.py", "preprocess", bridgeJSON(["encoder":encoder,"f0":f0p,"use_diff":useDiff,"vol_aug":volAug,"skip_loudnorm":skipLoudnorm,"num_processes":numProcesses,"tiny_enable":tinyEnable])])
-                            }.buttonStyle(.borderedProminent).disabled(backend.running)
+                            }.buttonStyle(SkyMSPrimaryButtonStyle()).disabled(backend.running)
                         }
                     }
                     SectionBox("② 训练设置与超参数（So-VITS）") {
@@ -461,7 +466,7 @@ struct SVCTrainView: View {
                         Toggle("加载所有数据集到内存中（硬盘 IO 低且内存远大于数据集体积时启用，可显著加快训练）", isOn: $allInMem).toggleStyle(.checkbox).font(.callout)
                         HStack {
                             Spacer()
-                            Button("写入配置文件") { backend.run("./svc-macos", [ROOT + "/app-src/svc_bridge.py", "write_config", bridgeJSON(commonTrainDict())]) }.buttonStyle(.borderedProminent).disabled(backend.running)
+                            Button("写入配置文件") { backend.run("./svc-macos", [ROOT + "/app-src/svc_bridge.py", "write_config", bridgeJSON(commonTrainDict())]) }.buttonStyle(SkyMSPrimaryButtonStyle()).disabled(backend.running)
                         }
                     }
                     SectionBox("② 扩散模型训练设置") {
@@ -496,7 +501,7 @@ struct SVCTrainView: View {
                         HStack(spacing: 10) {
                             Button("从头开始训练") {
                                 backend.run("./svc-macos", [ROOT + "/app-src/svc_bridge.py", "train_sovits", bridgeJSON(["encoder":encoder,"tiny":tinyEnable,"continue":false])])
-                            }.buttonStyle(.borderedProminent).disabled(backend.running)
+                            }.buttonStyle(SkyMSPrimaryButtonStyle()).disabled(backend.running)
                             Button("继续 So-VITS 训练") {
                                 backend.run("./svc-macos", [ROOT + "/app-src/svc_bridge.py", "train_sovits", bridgeJSON(["encoder":encoder,"tiny":tinyEnable,"continue":true])])
                             }.disabled(backend.running)
@@ -512,7 +517,7 @@ struct SVCTrainView: View {
                         HStack(spacing: 10) {
                             Button("从头训练扩散模型") {
                                 backend.run("./svc-macos", [ROOT + "/app-src/svc_bridge.py", "train_diff", bridgeJSON(["encoder":diffEncoder,"k_step_max":diffKMax ? "100" : "0","continue":false])])
-                            }.buttonStyle(.borderedProminent).disabled(backend.running)
+                            }.buttonStyle(SkyMSPrimaryButtonStyle()).disabled(backend.running)
                             Button("继续训练扩散模型") {
                                 backend.run("./svc-macos", [ROOT + "/app-src/svc_bridge.py", "train_diff", bridgeJSON(["encoder":diffEncoder,"k_step_max":diffKMax ? "100" : "0","continue":true])])
                             }.disabled(backend.running)
@@ -520,18 +525,18 @@ struct SVCTrainView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 22)
-                .padding(.top, 8)
-                .padding(.bottom, 16)
+                .padding(.horizontal, 24)
+                .padding(.top, 12)
+                .padding(.bottom, 24)
             }
-            .skyMSPageHeader(title: "模型训练", sub: "数据集 → 预处理 → 写入配置 → 训练") {
+            .skyMSPageHeader(title: "模型训练", sub: "数据集 → 预处理 → 写入配置 → 训练", icon: "brain.head.profile") {
                 if backend.running {
                     ProgressView().controlSize(.small)
                     Button("终止") { backend.stop() }.tint(.red)
                 }
             }
-            RunProgress().padding(.horizontal, 22)
-            CompactLog().padding(.horizontal, 22).padding(.bottom, 14)
+            RunProgress().padding(.horizontal, 24)
+            CompactLog().padding(.horizontal, 24).padding(.bottom, 14)
         }
         .onAppear {
             if !store.loaded { store.refresh(backend, secondMode: true) }

@@ -73,6 +73,7 @@ struct PipelineView: View {
                         Spacer()
                     }
                     .controlSize(.small)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     SectionBox("输入与输出") {
                         CompactRow("输入歌曲") {
                             TextField("选择待处理的歌曲文件", text: $audio).textFieldStyle(.roundedBorder).frame(width: 360)
@@ -134,11 +135,11 @@ struct PipelineView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 22)
-                .padding(.top, 8)
-                .padding(.bottom, 16)
+                .padding(.horizontal, 24)
+                .padding(.top, 12)
+                .padding(.bottom, 24)
             }
-            .skyMSPageHeader(title: "一键翻唱", sub: "MSST 多级分离 → SVC 转换主 vocal → 与非 vocal 轨道混音") {
+            .skyMSPageHeader(title: "一键翻唱", sub: "MSST 多级分离 → SVC 转换主 vocal → 与非 vocal 轨道混音", icon: "wand.and.stars") {
                 if backend.running {
                     ProgressView().controlSize(.small)
                     Button("终止") { backend.stop() }.tint(.red)
@@ -148,12 +149,12 @@ struct PipelineView: View {
                     msstStore.load(force: true)
                     svcStore.refresh(backend, secondMode: true, force: true)
                 }.disabled(backend.running)
-                Button("开始翻唱") { runPipe() }.buttonStyle(.borderedProminent)
+                Button("开始翻唱") { runPipe() }.buttonStyle(SkyMSPrimaryButtonStyle())
                     .keyboardShortcut(.return)
                     .disabled(backend.running || audio.isEmpty)
             }
-            RunProgress().padding(.horizontal, 22)
-            CompactLog().padding(.horizontal, 22).padding(.bottom, 14)
+            RunProgress().padding(.horizontal, 24)
+            CompactLog().padding(.horizontal, 24).padding(.bottom, 14)
         }
         .onAppear {
             msstStore.load()
