@@ -102,9 +102,7 @@ struct EnvironmentView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 24)
-                .padding(.top, 12)
-                .padding(.bottom, 24)
+                .padding(16)
             }
             .skyMSPageHeader(title: "环境依赖", sub: "运行环境 · SVC 训练与推理依赖 · 组件发布页", icon: "cpu") {
                 if loading { ProgressView().controlSize(.small) }

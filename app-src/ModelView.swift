@@ -179,7 +179,7 @@ final class ModelStore: ObservableObject {
 }
 
 struct ModelView: View {
-    @EnvironmentObject var backend: Backend
+    @Environment(Backend.self) private var backend
     @EnvironmentObject var msstStore: MSSTStore
     @EnvironmentObject var svcStore: SVCStore
     @EnvironmentObject var store: ModelStore
@@ -359,7 +359,7 @@ struct ModelView: View {
                         Spacer(minLength: 8)
                         Button {
                             if multiSelect { selected.removeAll() }
-                            withAnimation(.easeInOut(duration: 0.15)) { multiSelect.toggle() }
+                            multiSelect.toggle()
                         } label: {
                             Label(multiSelect ? "退出多选" : "多选", systemImage: multiSelect ? "checkmark.circle.fill" : "checklist")
                         }
@@ -414,9 +414,7 @@ struct ModelView: View {
                         svcHubSection
                     }
                 }
-                .padding(.horizontal, 24)
-                .padding(.top, 12)
-                .padding(.bottom, 14)
+                .padding(16)
             }
             .skyMSPageHeader(title: "模型管理", sub: "统一管理 MSST / PyMSS / SVC / 改词模型：拉取、导入、导出、删除", icon: "shippingbox") {
                 Picker("", selection: $tab) {
@@ -436,7 +434,7 @@ struct ModelView: View {
                     .foregroundColor(store.statusIsError ? .red : .secondary)
                     .lineLimit(2)
                     .textSelection(.enabled)
-                    .padding(.horizontal, 24).padding(.bottom, 12)
+                    .padding(.horizontal, 16).padding(.bottom, 10)
             }
         }
         .onAppear {

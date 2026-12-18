@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import Observation
 import UniformTypeIdentifiers
 
 let ROOT: String = {
@@ -66,12 +67,13 @@ func migrateLegacyUserDefaults() {
     }
 }
 
-final class Backend: ObservableObject {
-    @Published var log = ""
-    @Published var running = false
-    @Published var progress: Double = 0
-    @Published var progressLabel: String = ""
-    @Published var lastObj: Any?
+@Observable
+final class Backend {
+    var log = ""
+    var running = false
+    var progress: Double = 0
+    var progressLabel: String = ""
+    @ObservationIgnored var lastObj: Any?
     var lastJSON: [String: Any] { lastObj as? [String: Any] ?? [:] }
     private var process: Process?
     private var stageBase: Double = 0
@@ -224,7 +226,7 @@ func pickSave(name: String = "") -> String? {
 }
 
 struct LogPanel: View {
-    @EnvironmentObject var backend: Backend
+    @Environment(Backend.self) private var backend
     var body: some View {
         VStack(alignment: .leading) {
             HStack {
@@ -257,11 +259,12 @@ struct OpenPathButton: View {
     }
 }
 
-final class AppState: ObservableObject {
-    @Published var tab: Int = Int((ProcessInfo.processInfo.environment["SKYMS_TAB"] ?? ProcessInfo.processInfo.environment["MSST_SVC_TAB"]) ?? "0") ?? 0
-    @Published var pendingMSSTInput: String = ""
-    @Published var pendingPyMSSInput: String = ""
-    @Published var pendingPipelineInput: String = ""
+@Observable
+final class AppState {
+    var tab: Int = Int((ProcessInfo.processInfo.environment["SKYMS_TAB"] ?? ProcessInfo.processInfo.environment["MSST_SVC_TAB"]) ?? "0") ?? 0
+    var pendingMSSTInput: String = ""
+    var pendingPyMSSInput: String = ""
+    var pendingPipelineInput: String = ""
 }
 
 final class PythonRuntime: ObservableObject {
@@ -517,9 +520,62 @@ struct SkyMSPageInfo: Identifiable {
     let icon: String
 }
 
+private struct SidebarStatusFooter: View {
+    @Environment(Backend.self) private var backend
+
+    private var statusColor: Color { backend.running ? .orange : .green }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 9) {
+                ZStack {
+                    Circle().fill(statusColor.opacity(0.14)).frame(width: 22, height: 22)
+                    Circle().fill(statusColor).frame(width: 6, height: 6)
+                        .shadow(color: statusColor.opacity(0.65), radius: 4, x: 0, y: 0)
+                }
+                .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("核心服务")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    Text(backend.running ? "运行中" : "引擎空闲")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.primary.opacity(0.86))
+                    if backend.running {
+                        Text(backend.progressLabel.isEmpty ? "正在处理音频" : backend.progressLabel)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+                if backend.running {
+                    Button { backend.stop() } label: {
+                        Image(systemName: "stop.fill")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(.red)
+                            .frame(width: 22, height: 22)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("终止当前任务")
+                    .accessibilityLabel("终止当前任务")
+                }
+            }
+            if backend.running {
+                ProgressView(value: max(0, min(1, backend.progress)))
+                    .progressViewStyle(.linear)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .padding(.bottom, 4)
+    }
+}
+
 struct ContentView: View {
-    @StateObject var backend = Backend()
-    @StateObject var appState = AppState()
+    @State private var backend = Backend()
+    @State private var appState = AppState()
     @StateObject var sourceStore = SourceStore()
     @StateObject var msstStore = MSSTStore()
     @StateObject var secondSVCStore = SVCStore()
@@ -552,8 +608,8 @@ struct ContentView: View {
         }
         .skyMSPageBackground()
         .tint(SkyMSTheme.accent)
-        .environmentObject(backend)
-        .environmentObject(appState)
+        .environment(backend)
+        .environment(appState)
         .environmentObject(sourceStore)
         .environmentObject(msstStore)
         .environmentObject(secondSVCStore)
@@ -598,11 +654,11 @@ struct ContentView: View {
                 .padding(.horizontal, 10)
                 .padding(.bottom, 12)
             }
-            .scrollIndicators(.hidden)
-            sidebarStatusFooter
+            SidebarStatusFooter()
         }
         .navigationSplitViewColumnWidth(min: 218, ideal: 238, max: 272)
         .skyMSSidebarGlass()
+        .skyMSSidebarClearSystemChrome()
         .skyMSSidebarTopExtend()
         .overlay(alignment: .trailing) {
             Rectangle()
@@ -629,66 +685,6 @@ struct ContentView: View {
         .padding(.horizontal, 28)
         .padding(.vertical, 10)
         .padding(.top, 65)
-    }
-
-    private var statusColor: Color {
-        backend.running ? .orange : .green
-    }
-
-    private var sidebarStatusFooter: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 9) {
-                ZStack {
-                    Circle().fill(statusColor.opacity(0.14)).frame(width: 22, height: 22)
-                    Circle().fill(statusColor).frame(width: 6, height: 6)
-                        .shadow(color: statusColor.opacity(0.65), radius: 4, x: 0, y: 0)
-                }
-                .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("核心服务")
-                        .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                    Text(backend.running ? "运行中" : "引擎空闲")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(.primary.opacity(0.86))
-                    if backend.running {
-                        Text(backend.progressLabel.isEmpty ? "正在处理音频" : backend.progressLabel)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                }
-                Spacer(minLength: 0)
-                if backend.running {
-                    Button { backend.stop() } label: {
-                        Image(systemName: "stop.fill")
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(.red)
-                            .frame(width: 22, height: 22)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .help("终止当前任务")
-                    .accessibilityLabel("终止当前任务")
-                }
-            }
-            if backend.running {
-                ProgressView(value: max(0, min(1, backend.progress)))
-                    .progressViewStyle(.linear)
-            }
-        }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 7)
-        .background(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(Color(nsColor: .controlBackgroundColor).opacity(0.42))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.7)
-        )
-        .padding(.horizontal, 12)
-        .padding(.bottom, 12)
     }
 
     // MARK: 详情页
@@ -830,7 +826,7 @@ struct FixedPicker: NSViewRepresentable {
 }
 
 struct RunProgress: View {
-    @EnvironmentObject var backend: Backend
+    @Environment(Backend.self) private var backend
     var body: some View {
         if backend.running {
             HStack(spacing: 10) {
@@ -859,12 +855,12 @@ struct TwoCol<Content: View>: View {
 }
 
 struct CompactLog: View {
-    @EnvironmentObject var backend: Backend
+    @Environment(Backend.self) private var backend
     @State var expanded = false
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Button {
-                withAnimation(.easeInOut(duration: 0.15)) { expanded.toggle() }
+                expanded.toggle()
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: expanded ? "chevron.down" : "chevron.right").font(.caption)
@@ -916,18 +912,30 @@ struct SectionBox<Content: View>: View {
         self.content = content
     }
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                    .fill(SkyMSTheme.accentGradient)
-                    .frame(width: 3, height: 14)
+        VStack(alignment: .leading, spacing: 13) {
+            HStack(spacing: 9) {
                 if let icon {
-                    Image(systemName: icon)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(SkyMSTheme.accent)
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(LinearGradient(
+                                colors: [SkyMSTheme.accent.opacity(0.28), SkyMSTheme.accentAlt.opacity(0.11)],
+                                startPoint: .topLeading, endPoint: .bottomTrailing))
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(LinearGradient(
+                                colors: [Color.white.opacity(0.28), SkyMSTheme.accent.opacity(0.18)],
+                                startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 0.8)
+                        Image(systemName: icon)
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(SkyMSTheme.accent)
+                    }
+                    .frame(width: 28, height: 28)
+                } else {
+                    RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                        .fill(SkyMSTheme.accentGradient)
+                        .frame(width: 3, height: 14)
                 }
                 Text(title)
-                    .font(.system(size: 13.5, weight: .semibold))
+                    .font(.system(size: 14.5, weight: .semibold))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                 Spacer(minLength: 0)

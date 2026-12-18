@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 struct SVCToolsView: View {
-    @EnvironmentObject var backend: Backend
+    @Environment(Backend.self) private var backend
     @State var sliceIn = ""
     @State var sliceOut = SVC_DATASET_DIR
     @State var maxSec = "30"
@@ -16,13 +16,11 @@ struct SVCToolsView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     sliceSection
                 }
-                .padding(.horizontal, 24)
-                .padding(.top, 12)
-                .padding(.bottom, 24)
+                .padding(16)
             }
             .skyMSPageHeader(title: "小工具", sub: "智能音频切片", icon: "wrench.and.screwdriver")
-            RunProgress().padding(.horizontal, 24)
-            CompactLog().padding(.horizontal, 24).padding(.bottom, 14)
+            RunProgress().padding(.horizontal, 16)
+            CompactLog().padding(.horizontal, 16).padding(.bottom, 12)
         }
         .onAppear {
             DispatchQueue.main.async { NSApp.keyWindow?.makeFirstResponder(nil) }

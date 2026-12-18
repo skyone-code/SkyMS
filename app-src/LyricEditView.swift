@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 struct LyricEditView: View {
-    @EnvironmentObject var backend: Backend
+    @Environment(Backend.self) private var backend
     @EnvironmentObject var store: MSSTStore
     @State var audio = ""
     @State var outputDir = WORKSPACE + "/output/conversion/lyric_edit"
@@ -159,7 +159,7 @@ struct LyricEditView: View {
 
                     VStack(alignment: .leading, spacing: 0) {
                         Button {
-                            withAnimation(.easeInOut(duration: 0.18)) { showAdvanced.toggle() }
+                            showAdvanced.toggle()
                         } label: {
                             HStack(spacing: 8) {
                                 Image(systemName: "chevron.right")
@@ -215,9 +215,7 @@ struct LyricEditView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 24)
-                .padding(.top, 12)
-                .padding(.bottom, 24)
+                .padding(16)
             }
             .skyMSPageHeader(title: "歌曲改词", sub: "保留原曲旋律与演唱，只替换歌词重唱", icon: "text.quote") {
                 if let first = outputs.first { OpenPathButton(path: first, title: "打开结果") }
@@ -226,8 +224,8 @@ struct LyricEditView: View {
                     .keyboardShortcut(.return)
                     .disabled(!canRun)
             }
-            RunProgress().padding(.horizontal, 24)
-            CompactLog().padding(.horizontal, 24).padding(.bottom, 14)
+            RunProgress().padding(.horizontal, 16)
+            CompactLog().padding(.horizontal, 16).padding(.bottom, 12)
         }
         .onAppear {
             try? FileManager.default.createDirectory(atPath: outputDir, withIntermediateDirectories: true)

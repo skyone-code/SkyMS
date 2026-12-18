@@ -225,22 +225,73 @@ extension View {
 
 private struct SkyMSSidebarTintModifier: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorScheme) private var colorScheme
     func body(content: Content) -> some View {
+        let isDark = colorScheme == .dark
         content.background(
             ZStack {
-                Color(nsColor: reduceTransparency ? .windowBackgroundColor : .underPageBackgroundColor)
-                    .opacity(reduceTransparency ? 0.96 : 0.34)
-                LinearGradient(
-                    colors: [
-                        Color.white.opacity(reduceTransparency ? 0 : 0.055),
-                        Color.clear,
-                        Color.black.opacity(reduceTransparency ? 0 : 0.045)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
+                if reduceTransparency {
+                    Color(nsColor: .windowBackgroundColor).opacity(0.96)
+                } else {
+                    // 与卡片同一套亮度参数（SkyCC Next）：半透底 + 柔光
+                    SkyMSChromeTheme.mistTint.opacity(isDark ? 0.38 : 0.66)
+                    (isDark ? Color.black : Color.white).opacity(isDark ? 0.06 : 0.16)
+                }
             }
             .ignoresSafeArea(edges: [.top, .bottom])
         )
+    }
+}
+
+// MARK: - macOS 26 系统侧栏附加玻璃壳清理（SkyCC Next 同款）
+
+struct SkyMSSidebarChromeClearer: NSViewRepresentable {
+    func makeNSView(context: Context) -> ProbeView { ProbeView() }
+    func updateNSView(_ nsView: ProbeView, context: Context) { nsView.scheduleApply() }
+
+    final class ProbeView: NSView {
+        private var applyWork: DispatchWorkItem?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            scheduleApply()
+        }
+
+        override func viewDidMoveToSuperview() {
+            super.viewDidMoveToSuperview()
+            scheduleApply()
+        }
+
+        func scheduleApply() {
+            applyWork?.cancel()
+            let work = DispatchWorkItem { [weak self] in self?.applyNow() }
+            applyWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: work)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in self?.applyNow() }
+        }
+
+        private func applyNow() {
+            guard let root = window?.contentView else { return }
+            func walk(_ v: NSView) {
+                let name = String(describing: type(of: v))
+                if name == "NSBlurryAlleywayView" {
+                    v.isHidden = true
+                }
+                if #available(macOS 26.0, *), name == "NSContainerConcentricGlassEffectView",
+                   let g = v as? NSGlassEffectView {
+                    g.style = .clear
+                    g.tintColor = .clear
+                }
+                for sub in v.subviews { walk(sub) }
+            }
+            walk(root)
+        }
+    }
+}
+
+extension View {
+    /// 去掉 macOS 26 系统自动套在侧栏上的附加玻璃/背板，保留应用自己的半透底。
+    func skyMSSidebarClearSystemChrome() -> some View {
+        background(SkyMSSidebarChromeClearer().allowsHitTesting(false))
     }
 }

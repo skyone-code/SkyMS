@@ -39,7 +39,7 @@ func bridgeJSON(_ dict: [String: Any]) -> String {
 }
 
 struct SVCInferView: View {
-    @EnvironmentObject var backend: Backend
+    @Environment(Backend.self) private var backend
     @EnvironmentObject var store: SVCStore
     @AppStorage("svc.model") var model = ""
     @AppStorage("svc.config") var config = ""
@@ -189,7 +189,7 @@ struct SVCInferView: View {
                     }
                     VStack(alignment: .leading, spacing: 0) {
                         Button {
-                            withAnimation(.easeInOut(duration: 0.18)) { showAdvanced.toggle() }
+                            showAdvanced.toggle()
                         } label: {
                             HStack(spacing: 8) {
                                 Image(systemName: "chevron.right")
@@ -245,17 +245,15 @@ struct SVCInferView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .skyMSCard()
                 }
-                .padding(.horizontal, 24)
-                .padding(.top, 12)
-                .padding(.bottom, 24)
+                .padding(16)
             }
             .skyMSPageHeader(title: "歌声转换", sub: "自动读取 models 与 logs/44k、configs 中的模型和配置", icon: "music.note") {
                 Button("开始转换") { infer() }.buttonStyle(SkyMSPrimaryButtonStyle()).disabled(backend.running || inputs.isEmpty || model.isEmpty)
                 SkyMSRefreshButton(help: "刷新模型与选项") { refreshAndDefaults(force: false) }
                     .disabled(backend.running)
             }
-            RunProgress().padding(.horizontal, 24)
-            CompactLog().padding(.horizontal, 24).padding(.bottom, 14)
+            RunProgress().padding(.horizontal, 16)
+            CompactLog().padding(.horizontal, 16).padding(.bottom, 12)
         }
         .onAppear {
             refreshAndDefaults(force: false)
@@ -366,7 +364,7 @@ struct SVCInferView: View {
 }
 
 struct SVCTrainView: View {
-    @EnvironmentObject var backend: Backend
+    @Environment(Backend.self) private var backend
     @EnvironmentObject var store: SVCStore
     @State var encoder = "vec768l12"
     @State var f0p = "rmvpe"
@@ -526,9 +524,7 @@ struct SVCTrainView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 24)
-                .padding(.top, 12)
-                .padding(.bottom, 24)
+                .padding(16)
             }
             .skyMSPageHeader(title: "模型训练", sub: "数据集 → 预处理 → 写入配置 → 训练", icon: "brain.head.profile") {
                 SkyMSRefreshButton(help: "刷新模型列表") {
@@ -536,8 +532,8 @@ struct SVCTrainView: View {
                 }
                 .disabled(backend.running)
             }
-            RunProgress().padding(.horizontal, 24)
-            CompactLog().padding(.horizontal, 24).padding(.bottom, 14)
+            RunProgress().padding(.horizontal, 16)
+            CompactLog().padding(.horizontal, 16).padding(.bottom, 12)
         }
         .onAppear {
             if !store.loaded { store.refresh(backend) }

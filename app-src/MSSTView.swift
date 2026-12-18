@@ -48,8 +48,8 @@ final class MSSTStore: ObservableObject {
 }
 
 struct MSSTView: View {
-    @EnvironmentObject var backend: Backend
-    @EnvironmentObject var appState: AppState
+    @Environment(Backend.self) private var backend
+    @Environment(AppState.self) private var appState
     @EnvironmentObject var store: MSSTStore
     @AppStorage("msst.engine") var engine = (ProcessInfo.processInfo.environment["SKYMS_ENGINE"] ?? ProcessInfo.processInfo.environment["MSST_SVC_ENGINE"]) ?? "msst"
     @State var pymssInput = ""
@@ -221,9 +221,7 @@ struct MSSTView: View {
                     }
                 }
                 }
-                .padding(.horizontal, 24)
-                .padding(.top, 12)
-                .padding(.bottom, 24)
+                .padding(16)
             }
             .skyMSPageHeader(title: "人声分离", sub: engine == "msst" ? "MSST 四级串联 · 自动衔接下一级输入" : "PyMSS 统一推理 · 复用本地 MSST 权重与配置", icon: "waveform") {
                 Picker("", selection: $engine) {
@@ -236,8 +234,8 @@ struct MSSTView: View {
                 SkyMSRefreshButton(help: "刷新模型") { store.load(force: true) }
                     .disabled(backend.running)
             }
-            RunProgress().padding(.horizontal, 24)
-            CompactLog().padding(.horizontal, 24).padding(.bottom, 14)
+            RunProgress().padding(.horizontal, 16)
+            CompactLog().padding(.horizontal, 16).padding(.bottom, 12)
         }
         .onAppear {
             store.load()

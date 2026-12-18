@@ -2,8 +2,8 @@ import SwiftUI
 import AppKit
 
 struct PipelineView: View {
-    @EnvironmentObject var backend: Backend
-    @EnvironmentObject var appState: AppState
+    @Environment(Backend.self) private var backend
+    @Environment(AppState.self) private var appState
     @EnvironmentObject var msstStore: MSSTStore
     @EnvironmentObject var svcStore: SVCStore
     @State var audio = ""
@@ -135,9 +135,7 @@ struct PipelineView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 24)
-                .padding(.top, 12)
-                .padding(.bottom, 24)
+                .padding(16)
             }
             .skyMSPageHeader(title: "一键翻唱", sub: "MSST 多级分离 → SVC 转换主 vocal → 与非 vocal 轨道混音", icon: "wand.and.stars") {
                 if !outputs.isEmpty { OpenPathButton(path: outputs[0], title: "打开结果") }
@@ -150,8 +148,8 @@ struct PipelineView: View {
                 }
                 .disabled(backend.running)
             }
-            RunProgress().padding(.horizontal, 24)
-            CompactLog().padding(.horizontal, 24).padding(.bottom, 14)
+            RunProgress().padding(.horizontal, 16)
+            CompactLog().padding(.horizontal, 16).padding(.bottom, 12)
         }
         .onAppear {
             msstStore.load()

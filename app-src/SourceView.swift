@@ -57,7 +57,7 @@ final class SourceStore: ObservableObject {
 }
 
 struct SourceView: View {
-    @EnvironmentObject var appState: AppState
+    @Environment(AppState.self) private var appState
     @EnvironmentObject var store: SourceStore
     @State var providers: [(String, String)] = [("5sing", "5sing")]
     @State var searching = false
@@ -151,9 +151,7 @@ struct SourceView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 24)
-                .padding(.top, 12)
-                .padding(.bottom, 24)
+                .padding(16)
             }
             .skyMSPageHeader(title: "音源", sub: "可扩展音源适配层 · 当前接入 5sing · 搜索、试听、下载并接入分离与翻唱", icon: "music.note.list") {
                 if !store.downloadedPath.isEmpty {
@@ -168,7 +166,7 @@ struct SourceView: View {
                     Text("已下载并接入：\(store.downloadedName)").font(.caption).lineLimit(1)
                     Spacer()
                 }
-                .padding(.horizontal, 24)
+                .padding(.horizontal, 16)
             }
         }
         .onAppear {

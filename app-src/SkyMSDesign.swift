@@ -70,48 +70,21 @@ struct SkyMSCardModifier: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
 
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
         let isDark = colorScheme == .dark
+        // 与 SkyCC Next 同源：单层半透底 + 柔光 + 统一提亮，无多层渐变/大阴影。
         content
-            .background(
+            .background {
                 ZStack {
-                    shape.fill(
-                        LinearGradient(
-                            colors: [
-                                Color(nsColor: .controlBackgroundColor).opacity(isDark ? 0.90 : 0.94),
-                                Color(nsColor: .controlBackgroundColor).opacity(isDark ? 0.82 : 0.88)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                    shape.fill(
-                        LinearGradient(
-                            colors: [
-                                Color.white.opacity(isDark ? 0.045 : 0.30),
-                                Color.white.opacity(0.0)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .center
-                        )
-                    )
+                    shape.fill(SkyMSChromeTheme.mistTint.opacity(isDark ? 0.38 : 0.66))
+                    shape.fill((isDark ? Color.black : Color.white).opacity(isDark ? 0.06 : 0.16))
+                    shape.fill(Color.white.opacity(isDark ? 0.065 : 0.04))
                 }
-            )
+            }
             .overlay(
-                shape.strokeBorder(
-                    LinearGradient(
-                        colors: [
-                            Color.white.opacity(isDark ? 0.17 : 0.90),
-                            Color.white.opacity(isDark ? 0.04 : 0.30)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 0.8
-                )
-                .allowsHitTesting(false)
+                shape.strokeBorder(Color.white.opacity(isDark ? 0.20 : 0.68), lineWidth: 0.8)
+                    .allowsHitTesting(false)
             )
-            .shadow(color: Color.black.opacity(isDark ? 0.20 : 0.07), radius: 10, x: 0, y: 4)
     }
 }
 
@@ -122,18 +95,20 @@ extension View {
     }
 
     /// 卡片内嵌面板：10 圆角 + 3.5% 轻底 + 6% 描边，无阴影。
-    func skyMSInnerPanel(radius: CGFloat = 10) -> some View {
+    func skyMSInnerPanel(radius: CGFloat = 12) -> some View {
         modifier(SkyMSInnerPanelModifier(radius: radius))
     }
 }
 
 struct SkyMSInnerPanelModifier: ViewModifier {
-    var radius: CGFloat = 10
+    var radius: CGFloat = 12
+    @Environment(\.colorScheme) private var colorScheme
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let isDark = colorScheme == .dark
         content
-            .background(shape.fill(Color.primary.opacity(0.035)))
-            .overlay(shape.strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.8))
+            .background(shape.fill(Color.primary.opacity(isDark ? 0.048 : 0.032)))
+            .overlay(shape.strokeBorder(Color.primary.opacity(isDark ? 0.08 : 0.07), lineWidth: 0.8))
     }
 }
 
