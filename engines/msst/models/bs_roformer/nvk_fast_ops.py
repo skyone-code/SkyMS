@@ -565,6 +565,256 @@ fmha_f16_d64_fast128(const unsigned short* q, const unsigned short* k,
   fmha_body_fast<128, 256>(q, k, v, out, B, H, Nq, Nk, scale,
       sqb, sqh, sqn, skb, skh, skn, svb, svh, svn, sob, soh, son);
 }
+
+// ---- v3: fused rotary + attention + gate_out (token-major output) ----
+__device__ __forceinline__ unsigned fmha_rot_pair(unsigned v, float c, float s) {
+  float2 a = unpack2h(v);
+  return pack2h(a.x * c - a.y * s, a.y * c + a.x * s);
+}
+
+template<int BR, int THREADS>
+__device__ __forceinline__ void fmha_body_fused_rope_gate(
+    const unsigned short* q, const unsigned short* k, const unsigned short* v,
+    const unsigned short* cos_tab, const unsigned short* sin_tab,
+    const unsigned short* gates, unsigned short* out,
+    int B, int H, int Nq, int Nk, float scale,
+    int sqb, int sqh, int sqn,
+    int skb, int skh, int skn,
+    int svb, int svh, int svn,
+    int sob, int soh, int son,
+    int gb, int gn, int gh)
+{
+  __shared__ __align__(16) unsigned short Ks[64][72];
+  __shared__ __align__(16) unsigned short Vs[64][72];
+  const int tid = threadIdx.x;
+  const int lane = tid & 31;
+  const int warp = tid >> 5;
+  const int g = lane >> 2;
+  const int t = lane & 3;
+  const int bh = blockIdx.y;
+  const int b = bh / H;
+  const int h = bh - b * H;
+  const int qbase = blockIdx.x * BR;
+  const int r0 = qbase + warp * 16 + g;
+  const int r1 = r0 + 8;
+  const long long qoff_h = (long long)b * sqb + (long long)h * sqh;
+  const long long koff_h = (long long)b * skb + (long long)h * skh;
+  const long long voff_h = (long long)b * svb + (long long)h * svh;
+  const long long ooff_h = (long long)b * sob + (long long)h * soh;
+
+  unsigned int qa0[8], qa1[8];
+  #pragma unroll
+  for (int ks = 0; ks < 8; ++ks) {
+    const int d = ks * 8 + t * 2;
+    const int p = ks * 4 + t;
+    if (r0 < Nq) {
+      unsigned int v0 = *reinterpret_cast<const unsigned int*>(
+          q + qoff_h + (long long)r0 * sqn + d);
+      const float c = h2f(cos_tab[r0 * 32 + p]);
+      const float s_ = h2f(sin_tab[r0 * 32 + p]);
+      qa0[ks] = fmha_rot_pair(v0, c, s_);
+    } else {
+      qa0[ks] = 0u;
+    }
+    if (r1 < Nq) {
+      unsigned int v1 = *reinterpret_cast<const unsigned int*>(
+          q + qoff_h + (long long)r1 * sqn + d);
+      const float c = h2f(cos_tab[r1 * 32 + p]);
+      const float s_ = h2f(sin_tab[r1 * 32 + p]);
+      qa1[ks] = fmha_rot_pair(v1, c, s_);
+    } else {
+      qa1[ks] = 0u;
+    }
+  }
+
+  float O[8][4];
+  #pragma unroll
+  for (int i = 0; i < 8; ++i)
+    for (int j = 0; j < 4; ++j) O[i][j] = 0.f;
+  float m0 = -1e30f, m1 = -1e30f, l0 = 0.f, l1 = 0.f;
+
+  const unsigned ks_base = fmha_smem_u32(&Ks[0][0]);
+  const unsigned vs_base = fmha_smem_u32(&Vs[0][0]);
+
+  for (int kbase = 0; kbase < Nk; kbase += 64) {
+    #pragma unroll
+    for (int i = 0; i < 512 / THREADS; ++i) {
+      const int c = tid + i * THREADS;
+      const int row = c >> 3;
+      const int col8 = (c & 7) * 8;
+      const int gk = kbase + row;
+      uint4 kv = make_uint4(0u, 0u, 0u, 0u);
+      uint4 vv = kv;
+      if (gk < Nk) {
+        kv = *reinterpret_cast<const uint4*>(
+            k + koff_h + (long long)gk * skn + col8);
+        vv = *reinterpret_cast<const uint4*>(
+            v + voff_h + (long long)gk * svn + col8);
+        const int p0 = col8 >> 1;
+        const float c0 = h2f(cos_tab[gk * 32 + p0 + 0]);
+        const float s0 = h2f(sin_tab[gk * 32 + p0 + 0]);
+        const float c1 = h2f(cos_tab[gk * 32 + p0 + 1]);
+        const float s1 = h2f(sin_tab[gk * 32 + p0 + 1]);
+        const float c2 = h2f(cos_tab[gk * 32 + p0 + 2]);
+        const float s2 = h2f(sin_tab[gk * 32 + p0 + 2]);
+        const float c3 = h2f(cos_tab[gk * 32 + p0 + 3]);
+        const float s3 = h2f(sin_tab[gk * 32 + p0 + 3]);
+        kv.x = fmha_rot_pair(kv.x, c0, s0);
+        kv.y = fmha_rot_pair(kv.y, c1, s1);
+        kv.z = fmha_rot_pair(kv.z, c2, s2);
+        kv.w = fmha_rot_pair(kv.w, c3, s3);
+      }
+      *reinterpret_cast<uint4*>(&Ks[row][col8]) = kv;
+      *reinterpret_cast<uint4*>(&Vs[row][col8]) = vv;
+    }
+    __syncthreads();
+
+    float S[8][4];
+    #pragma unroll
+    for (int i = 0; i < 8; ++i)
+      for (int j = 0; j < 4; ++j) S[i][j] = 0.f;
+    #pragma unroll
+    for (int ks = 0; ks < 8; ++ks) {
+      unsigned b0, b1, b2, b3, b4, b5, b6, b7;
+      const int lanegrp = lane >> 3;
+      const int lanerow = lane & 7;
+      const unsigned ro0 = (unsigned)((lanegrp * 8 + lanerow) * 72 + ks * 8) * 2u;
+      const unsigned ro1 = (unsigned)(((lanegrp + 4) * 8 + lanerow) * 72 + ks * 8) * 2u;
+      fmha_ldm_x4(ks_base + ro0, &b0, &b1, &b2, &b3);
+      fmha_ldm_x4(ks_base + ro1, &b4, &b5, &b6, &b7);
+      mma1688(S[0], qa0[ks], qa1[ks], b0, S[0]);
+      mma1688(S[1], qa0[ks], qa1[ks], b1, S[1]);
+      mma1688(S[2], qa0[ks], qa1[ks], b2, S[2]);
+      mma1688(S[3], qa0[ks], qa1[ks], b3, S[3]);
+      mma1688(S[4], qa0[ks], qa1[ks], b4, S[4]);
+      mma1688(S[5], qa0[ks], qa1[ks], b5, S[5]);
+      mma1688(S[6], qa0[ks], qa1[ks], b6, S[6]);
+      mma1688(S[7], qa0[ks], qa1[ks], b7, S[7]);
+    }
+
+    float mx0 = -1e30f, mx1 = -1e30f;
+    #pragma unroll
+    for (int nt = 0; nt < 8; ++nt) {
+      const int c0 = nt * 8 + t * 2;
+      const int gk0 = kbase + c0;
+      if (gk0 >= Nk) { S[nt][0] = -1e30f; S[nt][2] = -1e30f; }
+      if (gk0 + 1 >= Nk) { S[nt][1] = -1e30f; S[nt][3] = -1e30f; }
+      S[nt][0] *= scale; S[nt][1] *= scale;
+      S[nt][2] *= scale; S[nt][3] *= scale;
+      mx0 = fmaxf(mx0, fmaxf(S[nt][0], S[nt][1]));
+      mx1 = fmaxf(mx1, fmaxf(S[nt][2], S[nt][3]));
+    }
+    mx0 = fmaxf(mx0, __shfl_xor_sync(0xffffffffu, mx0, 1));
+    mx0 = fmaxf(mx0, __shfl_xor_sync(0xffffffffu, mx0, 2));
+    mx1 = fmaxf(mx1, __shfl_xor_sync(0xffffffffu, mx1, 1));
+    mx1 = fmaxf(mx1, __shfl_xor_sync(0xffffffffu, mx1, 2));
+    const float mn0 = fmaxf(m0, mx0), mn1 = fmaxf(m1, mx1);
+    const float al0 = expf(m0 - mn0), al1 = expf(m1 - mn1);
+    l0 *= al0; l1 *= al1;
+    #pragma unroll
+    for (int i = 0; i < 8; ++i) {
+      O[i][0] *= al0; O[i][1] *= al0;
+      O[i][2] *= al1; O[i][3] *= al1;
+    }
+    float s0 = 0.f, s1 = 0.f;
+    unsigned int pa0[8], pa1[8];
+    #pragma unroll
+    for (int nt = 0; nt < 8; ++nt) {
+      const float p00 = expf(S[nt][0] - mn0), p01 = expf(S[nt][1] - mn0);
+      const float p10 = expf(S[nt][2] - mn1), p11 = expf(S[nt][3] - mn1);
+      s0 += p00 + p01; s1 += p10 + p11;
+      pa0[nt] = pack2h(p00, p01);
+      pa1[nt] = pack2h(p10, p11);
+    }
+    s0 += __shfl_xor_sync(0xffffffffu, s0, 1);
+    s0 += __shfl_xor_sync(0xffffffffu, s0, 2);
+    s1 += __shfl_xor_sync(0xffffffffu, s1, 1);
+    s1 += __shfl_xor_sync(0xffffffffu, s1, 2);
+    l0 += s0; l1 += s1; m0 = mn0; m1 = mn1;
+
+    #pragma unroll
+    for (int ks = 0; ks < 8; ++ks) {
+      unsigned b0, b1, b2, b3, b4, b5, b6, b7;
+      const int lanegrp = lane >> 3;
+      const int lanerow = lane & 7;
+      const unsigned vrow = (unsigned)(ks * 8 + lanerow);
+      const unsigned va = vs_base + (vrow * 72u + (unsigned)(lanegrp * 8)) * 2u;
+      const unsigned vb = vs_base + (vrow * 72u + (unsigned)((lanegrp + 4) * 8)) * 2u;
+      fmha_ldm_x4_trans(va, &b0, &b1, &b2, &b3);
+      fmha_ldm_x4_trans(vb, &b4, &b5, &b6, &b7);
+      mma1688(O[0], pa0[ks], pa1[ks], b0, O[0]);
+      mma1688(O[1], pa0[ks], pa1[ks], b1, O[1]);
+      mma1688(O[2], pa0[ks], pa1[ks], b2, O[2]);
+      mma1688(O[3], pa0[ks], pa1[ks], b3, O[3]);
+      mma1688(O[4], pa0[ks], pa1[ks], b4, O[4]);
+      mma1688(O[5], pa0[ks], pa1[ks], b5, O[5]);
+      mma1688(O[6], pa0[ks], pa1[ks], b6, O[6]);
+      mma1688(O[7], pa0[ks], pa1[ks], b7, O[7]);
+    }
+    __syncthreads();
+  }
+
+  const float inv0 = 1.f / l0, inv1 = 1.f / l1;
+  float g0 = 1.f, g1 = 1.f;
+  if (r0 < Nq) {
+    const float raw = h2f(gates[(long long)b * gb + (long long)r0 * gn + (long long)h * gh]);
+    g0 = 1.f / (1.f + __expf(-raw));
+  }
+  if (r1 < Nq) {
+    const float raw = h2f(gates[(long long)b * gb + (long long)r1 * gn + (long long)h * gh]);
+    g1 = 1.f / (1.f + __expf(-raw));
+  }
+  #pragma unroll
+  for (int nt = 0; nt < 8; ++nt) {
+    const int c0 = nt * 8 + t * 2;
+    if (r0 < Nq) {
+      const float o00 = h2f(f2h(O[nt][0] * inv0)) * g0;
+      const float o01 = h2f(f2h(O[nt][1] * inv0)) * g0;
+      *reinterpret_cast<unsigned int*>(out + ooff_h + (long long)r0 * son + c0) =
+          pack2h(o00, o01);
+    }
+    if (r1 < Nq) {
+      const float o10 = h2f(f2h(O[nt][2] * inv1)) * g1;
+      const float o11 = h2f(f2h(O[nt][3] * inv1)) * g1;
+      *reinterpret_cast<unsigned int*>(out + ooff_h + (long long)r1 * son + c0) =
+          pack2h(o10, o11);
+    }
+  }
+}
+
+extern "C" __global__ void __launch_bounds__(128)
+fmha_f16_d64_fused64(const unsigned short* q, const unsigned short* k,
+    const unsigned short* v, const unsigned short* cos_tab,
+    const unsigned short* sin_tab, const unsigned short* gates,
+    unsigned short* out,
+    int B, int H, int Nq, int Nk, float scale,
+    int sqb, int sqh, int sqn,
+    int skb, int skh, int skn,
+    int svb, int svh, int svn,
+    int sob, int soh, int son,
+    int gb, int gn, int gh)
+{
+  fmha_body_fused_rope_gate<64, 128>(q, k, v, cos_tab, sin_tab, gates, out,
+      B, H, Nq, Nk, scale,
+      sqb, sqh, sqn, skb, skh, skn, svb, svh, svn, sob, soh, son, gb, gn, gh);
+}
+
+extern "C" __global__ void __launch_bounds__(256)
+fmha_f16_d64_fused128(const unsigned short* q, const unsigned short* k,
+    const unsigned short* v, const unsigned short* cos_tab,
+    const unsigned short* sin_tab, const unsigned short* gates,
+    unsigned short* out,
+    int B, int H, int Nq, int Nk, float scale,
+    int sqb, int sqh, int sqn,
+    int skb, int skh, int skn,
+    int svb, int svh, int svn,
+    int sob, int soh, int son,
+    int gb, int gn, int gh)
+{
+  fmha_body_fused_rope_gate<128, 256>(q, k, v, cos_tab, sin_tab, gates, out,
+      B, H, Nq, Nk, scale,
+      sqb, sqh, sqn, skb, skh, skn, svb, svh, svn, sob, soh, son, gb, gn, gh);
+}
 '''
 
 
@@ -612,7 +862,8 @@ def _ensure():
         mod = ctypes.c_void_p()
         _cu_check(_cuda.cuModuleLoadData(ctypes.byref(mod), cubin.raw[:csize.value]), "cuModuleLoadData")
         for name in ("rotary_qkv_f16", "rmsnorm_384_f16", "fmha_f16_d64", "gate_out_f16",
-                     "fmha_f16_d64_fast64", "fmha_f16_d64_fast128"):
+                     "fmha_f16_d64_fast64", "fmha_f16_d64_fast128",
+                     "fmha_f16_d64_fused64", "fmha_f16_d64_fused128"):
             fn = ctypes.c_void_p()
             _cu_check(_cuda.cuModuleGetFunction(ctypes.byref(fn), mod, name.encode()), f"get {name}")
             _FUNCS[name] = fn
@@ -764,6 +1015,54 @@ def attention_f16_d64(q, k, v, scale):
         if _DEBUG:
             print(f"[nvk_msst_fast] fmha fallback: {ex}", flush=True)
     return None
+
+
+def attention_f16_d64_fused(q, k, v, scale, cos, sin, gates):
+    """Fused rotary(q/k) + FMHA + sigmoid gate + head merge -> (B, Nq, H*64)."""
+    if not _ensure():
+        return None
+    if os.environ.get("NVK_MSST_FUSED_ATTN", "1") == "0":
+        return None
+    try:
+        if not (
+            q.is_cuda and k.is_cuda and v.is_cuda and cos.is_cuda and sin.is_cuda and gates.is_cuda
+            and q.dtype == torch.float16 and k.dtype == torch.float16 and v.dtype == torch.float16
+            and cos.dtype == torch.float16 and sin.dtype == torch.float16 and gates.dtype == torch.float16
+            and q.ndim == 4 and k.ndim == 4 and v.ndim == 4
+            and q.shape == k.shape == v.shape
+            and q.shape[-1] == 64
+            and q.stride(-1) == 1 and k.stride(-1) == 1 and v.stride(-1) == 1
+            and gates.ndim == 3 and gates.stride(-1) == 1
+            and q.shape[0] > 0 and q.shape[1] > 0 and q.shape[2] > 0
+        ):
+            return None
+        B, H, Nq, _ = q.shape
+        Nk = k.shape[2]
+        if Nq != Nk or gates.shape != (B, Nq, H):
+            return None
+        if cos.shape != (Nq, 32) or sin.shape != (Nq, 32) or not cos.is_contiguous() or not sin.is_contiguous():
+            return None
+        if not all(s % 8 == 0 for s in (q.stride(0), q.stride(1), q.stride(2),
+                                        k.stride(0), k.stride(1), k.stride(2),
+                                        v.stride(0), v.stride(1), v.stride(2))):
+            return None
+        out = torch.empty((B, Nq, H * 64), dtype=torch.float16, device=q.device)
+        gb, gn, gh = int(gates.stride(0)), int(gates.stride(1)), int(gates.stride(2))
+        # token-major output layout: out[b, n, h*64 + d]
+        args = [q, k, v, cos, sin, gates, out,
+                int(B), int(H), int(Nq), int(Nk), float(scale)]
+        args += list(q.stride()[:3]) + list(k.stride()[:3]) + list(v.stride()[:3])
+        args += [int(Nq * H * 64), 64, int(H * 64)]
+        args += [gb, gn, gh]
+        if Nq > 64:
+            _launch("fmha_f16_d64_fused128", ((Nq + 127) // 128, B * H, 1), 256, args)
+        else:
+            _launch("fmha_f16_d64_fused64", ((Nq + 63) // 64, B * H, 1), 128, args)
+        return out
+    except Exception as ex:  # pragma: no cover
+        if _DEBUG:
+            print(f"[nvk_msst_fast] fused attention fallback: {ex}", flush=True)
+        return None
 
 
 def gate_out_f16(out, gates):

@@ -1,4 +1,5 @@
 from functools import partial
+import os
 
 import torch
 from torch import nn, einsum, Tensor
@@ -137,17 +138,76 @@ class Attention(Module):
             nn.Dropout(dropout)
         )
 
+    def _get_fused_qkv_gate_weight(self, x):
+        if os.environ.get("NVK_MSST_FUSE_QKV_GATE", "1") == "0":
+            return None
+        if self.to_qkv.out_features != 3 * self.heads * 64 or self.to_qkv.weight.shape[1] != x.shape[-1]:
+            return None
+        cache = getattr(self, "_nvk_fused_qkv_gate_wb", None)
+        if cache is not None and cache[0] == x.device:
+            return cache[1], cache[2]
+        try:
+            with torch.no_grad():
+                wqkv = self.to_qkv.weight.detach()
+                if self.to_qkv.bias is not None:
+                    bqkv = self.to_qkv.bias.detach()
+                else:
+                    bqkv = torch.zeros(wqkv.shape[0], dtype=wqkv.dtype, device=wqkv.device)
+                wgate = self.to_gates.weight.detach()
+                bgate = self.to_gates.bias.detach()
+                if wgate.shape[1] != wqkv.shape[1]:
+                    return None
+                w = torch.cat([wqkv, wgate], dim=0).to(device=x.device, dtype=torch.float16).contiguous()
+                b = torch.cat([bqkv, bgate], dim=0).to(device=x.device, dtype=torch.float16).contiguous()
+            self._nvk_fused_qkv_gate_wb = (x.device, w, b)
+            return w, b
+        except Exception:
+            return None
+
     def forward(self, x):
         x = self.norm(x)
-
-        qkv = self.to_qkv(x)
+        gates = None
         fast_rot = False
         if (
-            self.rotary_embed is not None
-            and _nvk_fast_ops is not None
+            _nvk_fast_ops is not None
+            and x.is_cuda
+            and x.dtype == torch.float16
+            and x.ndim == 3
+            and x.is_contiguous()
+            and not torch.is_grad_enabled()
+        ):
+            b, n, dim = x.shape
+            wb = self._get_fused_qkv_gate_weight(x)
+            if wb is not None:
+                w, bias = wb
+                fused_out = torch.nn.functional.linear(x, w, bias)
+                H = self.heads
+                row_stride = 3 * H * 64 + H
+                strides_bt = fused_out.stride()
+                qkv_off = fused_out.storage_offset()
+                q_ = fused_out.as_strided((b, H, n, 64), (n * row_stride, 64, row_stride, 1), qkv_off)
+                k_ = fused_out.as_strided((b, H, n, 64), (n * row_stride, 64, row_stride, 1), qkv_off + H * 64)
+                v_ = fused_out.as_strided((b, H, n, 64), (n * row_stride, 64, row_stride, 1), qkv_off + 2 * H * 64)
+                gates = fused_out.as_strided((b, n, H), (n * row_stride, row_stride, 1), qkv_off + 3 * H * 64)
+                if self.rotary_embed is not None:
+                    cos, sin = _nvk_fast_ops.get_rotary_cos_sin(self.rotary_embed, n, x.device)
+                    fused = _nvk_fast_ops.attention_f16_d64_fused(
+                        q_, k_, v_, self.scale, cos, sin, gates)
+                    if fused is not None:
+                        return self.to_out(fused)
+                # fallback from strided views
+                q = self.rotary_embed.rotate_queries_or_keys(q_) if exists(self.rotary_embed) else q_
+                k = self.rotary_embed.rotate_queries_or_keys(k_) if exists(self.rotary_embed) else k_
+                out = self.attend(q, k, v_)
+                out = out * rearrange(gates, 'b n h -> b h n 1').sigmoid()
+                out = rearrange(out, 'b h n d -> b n (h d)')
+                return self.to_out(out)
+
+        qkv = self.to_qkv(x)
+        if (
+            _nvk_fast_ops is not None
             and qkv.is_cuda
             and qkv.dtype == torch.float16
-            and qkv.is_contiguous()
             and qkv.ndim == 3
             and not torch.is_grad_enabled()
         ):
@@ -155,8 +215,18 @@ class Attention(Module):
             if dim3 % (3 * self.heads) == 0:
                 dim_head = dim3 // (3 * self.heads)
                 if dim_head == 64:
-                    cos, sin = _nvk_fast_ops.get_rotary_cos_sin(self.rotary_embed, n, qkv.device)
-                    fast_rot = _nvk_fast_ops.rotary_qkv_inplace(qkv, b, n, self.heads, cos, sin)
+                    if self.rotary_embed is not None:
+                        gates = self.to_gates(x)
+                        q4 = qkv.unflatten(-1, (3, self.heads, 64)).permute(2, 0, 3, 1, 4)
+                        q_, k_, v_ = q4[0], q4[1], q4[2]
+                        cos, sin = _nvk_fast_ops.get_rotary_cos_sin(self.rotary_embed, n, qkv.device)
+                        fused = _nvk_fast_ops.attention_f16_d64_fused(
+                            q_, k_, v_, self.scale, cos, sin, gates)
+                        if fused is not None:
+                            return self.to_out(fused)
+                    if qkv.is_contiguous():
+                        cos, sin = _nvk_fast_ops.get_rotary_cos_sin(self.rotary_embed, n, qkv.device)
+                        fast_rot = _nvk_fast_ops.rotary_qkv_inplace(qkv, b, n, self.heads, cos, sin)
 
         q, k, v = rearrange(qkv, 'b n (qkv h d) -> qkv b h n d', qkv=3, h=self.heads)
 
@@ -181,7 +251,8 @@ class Attention(Module):
         if out is None:
             out = self.attend(q, k, v)
 
-        gates = self.to_gates(x)
+        if gates is None:
+            gates = self.to_gates(x)
         fast_gated = None
         if (
             _nvk_fast_ops is not None
