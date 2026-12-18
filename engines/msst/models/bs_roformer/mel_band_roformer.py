@@ -164,18 +164,17 @@ class Attention(Module):
             q = self.rotary_embed.rotate_queries_or_keys(q)
             k = self.rotary_embed.rotate_queries_or_keys(k)
 
-        # Prefer the NVK PyTorch stack SDPA fast path when present; fall back to
-        # the local kernel on older installed runtimes so App stays fast until
-        # the new pytorch-sm75 package is installed.
+        # NVK custom HMMA kernel (v2: vectorized ldmatrix + uint4 staging) is
+        # faster than the SDPA path for both time (Nq=801) and freq (Nq=60)
+        # shapes; fall back to Attend when it is unavailable.
         out = None
         if (
-            not getattr(torch.backends.cuda, "has_nvk_sm75_fmha", False)
-            and _nvk_fast_ops is not None
+            _nvk_fast_ops is not None
             and q.is_cuda
             and q.dtype == torch.float16
             and q.ndim == 4
             and q.shape[-1] == 64
-            and q.shape[-2] >= 128
+            and q.shape[-2] >= 16
             and not torch.is_grad_enabled()
         ):
             out = _nvk_fast_ops.attention_f16_d64(q, k, v, self.scale)
@@ -183,6 +182,23 @@ class Attention(Module):
             out = self.attend(q, k, v)
 
         gates = self.to_gates(x)
+        fast_gated = None
+        if (
+            _nvk_fast_ops is not None
+            and out.is_cuda
+            and out.dtype == torch.float16
+            and gates.is_cuda
+            and gates.dtype == torch.float16
+            and out.ndim == 4
+            and out.shape[-1] == 64
+            and out.shape[1] == self.heads
+            and gates.ndim == 3
+            and gates.shape == (out.shape[0], out.shape[2], self.heads)
+        ):
+            fast_gated = _nvk_fast_ops.gate_out_f16(out, gates)
+        if fast_gated is not None:
+            return self.to_out(fast_gated)
+
         out = out * rearrange(gates, 'b n h -> b h n 1').sigmoid()
 
         out = rearrange(out, 'b h n d -> b n (h d)')
@@ -395,7 +411,9 @@ class BandSplit(Module):
                     else:
                         bs.append(lin.bias.detach().to(device=device, dtype=torch.float16))
                     ds.append(d)
-                W = torch.stack(ws, 0).transpose(1, 2).contiguous()  # (Bg, cap, out_dim)
+                # (Bg, out_dim, cap): k-contiguous weight rows let the batched GEMM
+                # take the tensor-core HMMA path; _forward_fast passes the transpose view.
+                W = torch.stack(ws, 0).contiguous()
                 G = torch.stack(gs, 0)
                 B_bias = torch.stack(bs, 0)
                 D_t = torch.tensor(ds, device=device, dtype=torch.float32)
@@ -456,13 +474,13 @@ class BandSplit(Module):
             sq = (xp * xp).sum(-1)
             inv = torch.rsqrt(sq / bd['D'][:, None] + 1e-12)
             xp = (xp * inv[..., None]) * bd['G'][:, None, :]
-            y = torch.bmm(xp.half(), bd['W']) + bd['bias'][:, None, :]
+            y = torch.bmm(xp.half(), bd['W'].transpose(1, 2)) + bd['bias'][:, None, :]
             outs.append((bd['out_idx'], y))
-        out = torch.empty(self._fast_nbands, ntok, self._fast_out_dim,
+        out = torch.empty(B, T, self._fast_nbands, self._fast_out_dim,
                           device=x.device, dtype=torch.float16)
         for oi, y in outs:
-            out[oi] = y
-        return out.view(self._fast_nbands, B, T, self._fast_out_dim).permute(1, 2, 0, 3).contiguous()
+            out[:, :, oi, :] = y.view(-1, B, T, self._fast_out_dim).permute(1, 2, 0, 3)
+        return out
 
     def forward(self, x):
         if (
@@ -798,24 +816,22 @@ class MelBandRoformer(Module):
                 for j in range(i):
                     x = x + store[j]
 
-            x = rearrange(x, 'b t f d -> b f t d')
-            x, ps = pack([x], '* t d')
+            _bb, _tt, _ff, _dd = x.shape
+            x = x.permute(0, 2, 1, 3).reshape(_bb * _ff, _tt, _dd)
 
             if self.use_torch_checkpoint:
                 x = checkpoint(time_transformer, x, use_reentrant=False)
             else:
                 x = time_transformer(x)
 
-            x, = unpack(x, ps, '* t d')
-            x = rearrange(x, 'b f t d -> b t f d')
-            x, ps = pack([x], '* f d')
+            x = x.reshape(_bb, _ff, _tt, _dd).permute(0, 2, 1, 3).reshape(_bb * _tt, _ff, _dd)
 
             if self.use_torch_checkpoint:
                 x = checkpoint(freq_transformer, x, use_reentrant=False)
             else:
                 x = freq_transformer(x)
 
-            x, = unpack(x, ps, '* f d')
+            x = x.view(_bb, _tt, _ff, _dd)
 
             if self.skip_connection:
                 store[i] = x
