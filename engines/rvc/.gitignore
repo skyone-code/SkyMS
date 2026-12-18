@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+assets/hubert_base
+assets/rmvpe
+assets/weights
+assets/indices
+logs

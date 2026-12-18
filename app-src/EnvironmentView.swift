@@ -82,6 +82,7 @@ struct EnvironmentView: View {
                     }
 
                     SVCDependencySections()
+                    RVCDependencySection()
 
                     SectionBox("组件发布页") {
                         VStack(alignment: .leading, spacing: 10) {
@@ -104,7 +105,7 @@ struct EnvironmentView: View {
                 }
                 .padding(16)
             }
-            .skyMSPageHeader(title: "环境依赖", sub: "运行环境 · SVC 训练与推理依赖 · 组件发布页", icon: "cpu") {
+            .skyMSPageHeader(title: "环境依赖", sub: "运行环境 · SVC / RVC 训练与推理依赖 · 组件发布页", icon: "cpu") {
                 if loading { ProgressView().controlSize(.small) }
                 SkyMSRefreshButton(help: "刷新环境状态") { reload() }
                     .disabled(loading)
@@ -209,14 +210,18 @@ struct EnvironmentView: View {
 
         let msstSite = WORKSPACE + "/resources/runtime/msst-venv/lib/python3.13/site-packages"
         let svcSite = WORKSPACE + "/resources/runtime/svc-venv/lib/python3.13/site-packages"
+        let rvcSite = WORKSPACE + "/resources/runtime/rvc-venv/lib/python3.13/site-packages"
         let msstOK = fm.fileExists(atPath: msstSite + "/transformers/__init__.py")
             && fm.fileExists(atPath: msstSite + "/librosa/__init__.py")
         let svcOK = fm.fileExists(atPath: svcSite + "/pymss/__init__.py")
             && fm.fileExists(atPath: svcSite + "/av/__init__.py")
-        s.runtimeReady = msstOK && svcOK
+        let rvcOK = fm.fileExists(atPath: rvcSite + "/transformers/__init__.py")
+            && fm.fileExists(atPath: rvcSite + "/sounddevice.py")
+        s.runtimeReady = msstOK && svcOK && rvcOK
         var parts: [String] = []
         parts.append(msstOK ? "msst-venv 已就绪" : "msst-venv 缺失")
         parts.append(svcOK ? "svc-venv 已就绪" : "svc-venv 缺失")
+        parts.append(rvcOK ? "rvc-venv 已就绪" : "rvc-venv 缺失")
         s.runtimeDetail = parts.joined(separator: " · ")
         return s
     }
@@ -542,5 +547,67 @@ struct ReleaseLinkRow: View {
         .padding(.horizontal, 12).padding(.vertical, 10)
         .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .controlBackgroundColor)))
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.gray.opacity(0.18), lineWidth: 1))
+    }
+}
+
+struct RVCDependencySection: View {
+    @EnvironmentObject var store: ModelStore
+    private let colStatus: CGFloat = 62
+    private let colSize: CGFloat = 70
+
+    var body: some View {
+        let installed = store.rvcAssets.filter { ($0["installed"] as? Bool) == true }.count
+        return SectionBox("RVC 推理底模 · 实时变声依赖（\(installed) / \(store.rvcAssets.count)）", icon: "waveform.badge.mic") {
+            Text("RVC 的 hubert_base 与 rmvpe 底模不打进 App；首次使用离线转换或实时变声前，在这里从云端下载到 ~/SkyMS/resources/models/RVC/pretrain。")
+                .font(.caption).foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                Text("底模").font(.caption).foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                Text("状态").font(.caption).foregroundColor(.secondary).frame(width: colStatus, alignment: .leading)
+                Text("大小").font(.caption).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
+                Text("操作").font(.caption).foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                Button("重新检查") { store.loadRVCAssets() }.disabled(store.rvcAssetsLoading)
+            }.padding(.horizontal, 4)
+            Divider()
+            if store.rvcAssets.isEmpty {
+                HStack(spacing: 8) {
+                    if store.rvcAssetsLoading { ProgressView().controlSize(.small) }
+                    Text(store.rvcAssetsLoading ? "正在检查 RVC 底模…" : "尚未读取底模清单")
+                        .font(.caption).foregroundColor(.secondary)
+                }
+            }
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(store.rvcAssets.enumerated()), id: \.offset) { idx, item in
+                    let id = item["id"] as? String ?? ""
+                    let name = item["name"] as? String ?? ""
+                    let desc = item["desc"] as? String ?? ""
+                    let size = (item["size"] as? NSNumber)?.int64Value ?? 0
+                    let ok = item["installed"] as? Bool ?? false
+                    HStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(name).font(.callout.weight(.medium))
+                            Text(desc).font(.caption).foregroundColor(.secondary).lineLimit(1)
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                        Text(ok ? "已安装" : "缺失").font(.subheadline).foregroundColor(ok ? .green : .orange)
+                            .frame(width: colStatus, alignment: .leading)
+                        Text(rvcBytes(size)).font(.subheadline).foregroundColor(.secondary)
+                            .frame(width: colSize, alignment: .leading)
+                        if ok {
+                            Text("已就绪").font(.caption).foregroundColor(.secondary)
+                        } else if store.downloadName == "rvcasset:" + id && store.busy {
+                            HStack(spacing: 6) {
+                                ProgressView(value: min(100, max(0, store.downloadPct)), total: 100).frame(width: 120)
+                                Text(store.downloadLabel.isEmpty ? "下载中…" : store.downloadLabel).font(.caption).foregroundColor(.secondary).lineLimit(1)
+                            }
+                        } else {
+                            Button("从云端下载") { store.downloadRVCAsset(id) }.disabled(store.busy)
+                        }
+                    }
+                    .padding(.vertical, 6).padding(.horizontal, 4)
+                    if idx < store.rvcAssets.count - 1 { Divider() }
+                }
+            }
+        }
+        .onAppear { if store.rvcAssets.isEmpty && !store.rvcAssetsLoading { store.loadRVCAssets() } }
     }
 }

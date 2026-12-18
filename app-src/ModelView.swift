@@ -79,6 +79,10 @@ final class ModelStore: ObservableObject {
     @Published var svcTrainPretrainWarning = ""
     @Published var diffusions: [[String: Any]] = []
     @Published var lyric: [[String: Any]] = []
+    @Published var rvcModels: [[String: Any]] = []
+    @Published var rvcIndices: [[String: Any]] = []
+    @Published var rvcAssets: [[String: Any]] = []
+    @Published var rvcAssetsLoading = false
     @Published var paths: [String: String] = [:]
     @Published var loaded = false
     @Published var localLoading = false
@@ -102,10 +106,12 @@ final class ModelStore: ObservableObject {
                 self.diffusions = (o["diffusions"] as? [[String: Any]]) ?? []
                 self.svcClusters = (o["svc_clusters"] as? [[String: Any]]) ?? []
                 self.lyric = (o["lyric"] as? [[String: Any]]) ?? []
+                self.rvcModels = (o["rvc_models"] as? [[String: Any]]) ?? []
+                self.rvcIndices = (o["rvc_indices"] as? [[String: Any]]) ?? []
                 self.paths = (o["paths"] as? [String: String]) ?? [:]
                 self.loaded = true
                 if !silent {
-                    self.status = "共 \(self.msst.count) 个 MSST 模型、\(self.pymss.count) 个 PyMSS 目录模型、\(self.svc.count) 个 SVC 模型、\(self.lyric.count) 个改词模型组件"
+                    self.status = "共 \(self.msst.count) 个 MSST 模型、\(self.pymss.count) 个 PyMSS 目录模型、\(self.svc.count) 个 SVC 模型、\(self.rvcModels.count) 个 RVC 模型、\(self.lyric.count) 个改词模型组件"
                     self.statusIsError = false
                 }
             } else {
@@ -168,6 +174,62 @@ final class ModelStore: ObservableObject {
                 self.svcTrainPretrainWarning = ""
             } else {
                 self.svcTrainPretrainWarning = err
+            }
+        }
+    }
+
+    func loadRVCAssets() {
+        if rvcAssetsLoading { return }
+        rvcAssetsLoading = true
+        ModelTool.run("rvc_assets_list", [:]) { obj, err in
+            self.rvcAssetsLoading = false
+            if let o = obj, err.isEmpty {
+                self.rvcAssets = (o["items"] as? [[String: Any]]) ?? []
+            } else if self.rvcAssets.isEmpty {
+                self.report("读取 RVC 底模清单失败：\(err)", ok: false)
+            }
+        }
+    }
+
+    func downloadRVCAsset(_ id: String) {
+        if busy { return }
+        busy = true
+        downloadName = "rvcasset:" + id
+        downloadPct = 0
+        downloadLabel = "准备下载…"
+        statusIsError = false
+        status = "正在下载 RVC 底模…"
+        ModelTool.run("rvc_assets_download", ["id": id], onProgress: { pct, label in
+            self.downloadPct = pct
+            self.downloadLabel = label
+        }) { obj, err in
+            self.busy = false
+            self.downloadName = ""
+            self.downloadPct = 0
+            self.downloadLabel = ""
+            if let o = obj, err.isEmpty, (o["ok"] as? Bool) == true {
+                self.report(o["message"] as? String ?? "RVC 底模下载完成", ok: true)
+                self.loadRVCAssets()
+                self.refresh(silent: true)
+            } else {
+                self.report("RVC 底模下载失败：" + (err.isEmpty ? "未知错误" : err), ok: false)
+            }
+        }
+    }
+
+    func importRVCFiles(_ files: [String]) {
+        if busy || files.isEmpty { return }
+        busy = true
+        statusIsError = false
+        status = "正在导入 RVC 权重 / 索引…"
+        ModelTool.run("rvc_import", ["files": files, "overwrite": true]) { obj, err in
+            self.busy = false
+            if let o = obj, err.isEmpty, (o["ok"] as? Bool) == true {
+                let n = (o["imported"] as? [String])?.count ?? files.count
+                self.report("已导入 \(n) 个 RVC 文件", ok: true)
+                self.refresh(silent: true)
+            } else {
+                self.report("导入 RVC 文件失败：" + (err.isEmpty ? "未知错误" : err), ok: false)
             }
         }
     }
@@ -335,6 +397,7 @@ struct ModelView: View {
         if tab == "msst" { return store.paths["msst_pretrain"] ?? (ROOT + "/engines/msst/pretrain") }
         if tab == "pymss" { return store.paths["pymss_models"] ?? "/Users/skyone/SkyMS/resources/models/PyMSS" }
         if tab == "lyric" { return store.paths["lyric_root"] ?? "/Users/skyone/SkyMS/resources/models/LyricEdit" }
+        if tab == "rvc" { return store.paths["rvc_weights"] ?? "/Users/skyone/SkyMS/resources/models/RVC/weights" }
         return store.paths["svc_models"] ?? (ROOT + "/engines/svc/models")
     }
 
@@ -409,6 +472,8 @@ struct ModelView: View {
                         pymssSection
                     } else if tab == "lyric" {
                         lyricSection
+                    } else if tab == "rvc" {
+                        rvcSection
                     } else {
                         svcSection
                         svcHubSection
@@ -416,13 +481,14 @@ struct ModelView: View {
                 }
                 .padding(16)
             }
-            .skyMSPageHeader(title: "模型管理", sub: "统一管理 MSST / PyMSS / SVC / 改词模型：拉取、导入、导出、删除", icon: "shippingbox") {
+            .skyMSPageHeader(title: "模型管理", sub: "统一管理各引擎模型：云端下载、导入、导出、删除", icon: "shippingbox") {
                 Picker("", selection: $tab) {
                     Text("MSST 模型").tag("msst")
                     Text("PyMSS 模型").tag("pymss")
                     Text("SVC 模型").tag("svc")
+                    Text("RVC 模型").tag("rvc")
                     Text("改词模型").tag("lyric")
-                }.pickerStyle(.segmented).labelsHidden().frame(width: 380)
+                }.pickerStyle(.segmented).labelsHidden().frame(width: 480)
                 if store.busy { ProgressView().controlSize(.small) }
                 SkyMSRefreshButton(help: "刷新本地模型列表") { store.refresh() }
                     .disabled(store.busy)
@@ -438,15 +504,21 @@ struct ModelView: View {
             }
         }
         .onAppear {
+            if let req = UserDefaults.standard.string(forKey: "skyMSRequestModelTab"), !req.isEmpty {
+                UserDefaults.standard.removeObject(forKey: "skyMSRequestModelTab")
+                if ["msst", "pymss", "svc", "rvc", "lyric"].contains(req) { tab = req }
+            }
             if !store.loaded && !store.localLoading { store.refresh() }
             if tab == "msst" && store.remote.isEmpty && !store.remoteLoading { store.loadRemote() }
             if tab == "svc" && store.svcHub.isEmpty { store.loadSvcHub(q: svcHubQuery) }
+            if tab == "rvc" && store.rvcAssets.isEmpty { store.loadRVCAssets() }
             DispatchQueue.main.async { NSApp.keyWindow?.makeFirstResponder(nil) }
         }
-        .onChange(of: tab) {
+        .onChange(of: tab) { _, _ in
             selected.removeAll()
             if tab == "msst" && store.remote.isEmpty && !store.remoteLoading { store.loadRemote() }
             if tab == "svc" && store.svcHub.isEmpty { store.loadSvcHub(q: svcHubQuery) }
+            if tab == "rvc" && store.rvcAssets.isEmpty { store.loadRVCAssets() }
             DispatchQueue.main.async { NSApp.keyWindow?.makeFirstResponder(nil) }
         }
         .sheet(isPresented: $showImport) {
@@ -1095,6 +1167,153 @@ struct ModelView: View {
         }
     }
 
+    var rvcSection: some View {
+        let assetInstalled = store.rvcAssets.filter { ($0["installed"] as? Bool) == true }.count
+        return VStack(alignment: .leading, spacing: 10) {
+            SectionBox("RVC 底模 · 云端下载（\(assetInstalled) / \(store.rvcAssets.count)）", icon: "icloud.and.arrow.down") {
+                HStack(alignment: .top, spacing: 12) {
+                    Text("RVC 引擎只内置最轻量的推理代码；hubert_base 与 rmvpe 底模不打进 App，首次使用离线转换或实时变声前请在此从云端下载到 ~/SkyMS/resources/models/RVC/pretrain。")
+                        .font(.caption).foregroundColor(.secondary)
+                    Spacer(minLength: 8)
+                    Button {
+                        let p = pickFiles(types: ["pth", "index"])
+                        if !p.isEmpty { store.importRVCFiles(p) }
+                    } label: { Label("导入权重 / 索引…", systemImage: "square.and.arrow.down") }
+                        .buttonStyle(SkyMSPrimaryButtonStyle())
+                        .disabled(store.busy)
+                    SkyMSRefreshButton(help: "重新检查 RVC 底模状态") { store.loadRVCAssets() }
+                        .disabled(store.rvcAssetsLoading)
+                }
+                if store.rvcAssetsLoading && store.rvcAssets.isEmpty {
+                    HStack(spacing: 6) { ProgressView().controlSize(.small); Text("正在检查 RVC 底模…").font(.caption).foregroundColor(.secondary) }
+                } else if store.rvcAssets.isEmpty {
+                    HStack(spacing: 8) {
+                        Text("读取底模清单失败").font(.caption).foregroundColor(.secondary)
+                        Button("重新检查") { store.loadRVCAssets() }
+                    }
+                }
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(store.rvcAssets.enumerated()), id: \.offset) { idx, item in
+                        let id = item["id"] as? String ?? ""
+                        let name = item["name"] as? String ?? ""
+                        let desc = item["desc"] as? String ?? ""
+                        let size = (item["size"] as? NSNumber)?.int64Value ?? 0
+                        let installed = item["installed"] as? Bool ?? false
+                        let path = item["path"] as? String ?? ""
+                        HStack(spacing: 8) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(name).font(.callout.weight(.medium))
+                                Text(desc).font(.caption).foregroundColor(.secondary).lineLimit(1)
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                            Text(installed ? "已安装" : "未安装").font(.subheadline).foregroundColor(installed ? .green : .orange)
+                                .frame(width: colStatus, alignment: .leading)
+                            Text(bytesText(size)).font(.subheadline).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
+                            if installed {
+                                Button("访达") { reveal(path) }
+                                    .font(.subheadline).controlSize(.small)
+                            } else if store.downloadName == "rvcasset:" + id && store.busy {
+                                HStack(spacing: 6) {
+                                    ProgressView(value: min(100, max(0, store.downloadPct)), total: 100).frame(width: 110)
+                                    Text(store.downloadLabel.isEmpty ? "下载中…" : store.downloadLabel).font(.caption).foregroundColor(.secondary).lineLimit(1)
+                                }
+                            } else {
+                                Button("从云端下载") { store.downloadRVCAsset(id) }
+                                    .font(.subheadline).controlSize(.small)
+                                    .disabled(store.busy)
+                            }
+                        }
+                        .padding(.vertical, 6).padding(.horizontal, 4)
+                        if idx < store.rvcAssets.count - 1 { Divider() }
+                    }
+                }
+            }
+
+            SectionBox("本地 RVC 模型（\(store.rvcModels.count)）", icon: "internaldrive") {
+                HStack(alignment: .top, spacing: 12) {
+                    Text("RVC 变声模型权重（.pth）；检索索引为可选的 added_*.index。都保存在用户目录，App 内置引擎不包含任何权重。")
+                        .font(.caption).foregroundColor(.secondary)
+                    Spacer(minLength: 8)
+                    modelDirButton
+                    Button {
+                        let p = pickFiles(types: ["pth", "index"])
+                        if !p.isEmpty { store.importRVCFiles(p) }
+                    } label: { Label("导入权重 / 索引…", systemImage: "square.and.arrow.down") }
+                        .buttonStyle(SkyMSPrimaryButtonStyle())
+                        .disabled(store.busy)
+                }
+                HStack(spacing: 8) {
+                    Text("模型权重").font(.caption).foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                    Text("匹配索引").font(.caption).foregroundColor(.secondary).frame(width: 150, alignment: .leading)
+                    Text("大小").font(.caption).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
+                    Text("操作").font(.caption).foregroundColor(.secondary).frame(width: 120, alignment: .leading)
+                }.padding(.horizontal, 4)
+                Divider()
+                if store.rvcModels.isEmpty {
+                    Text(store.loaded ? "~/SkyMS/resources/models/RVC/weights 中没有 .pth 模型，可点击“导入权重 / 索引…”或到实时变声页查看说明" : "正在读取模型…")
+                        .font(.caption).foregroundColor(.secondary).padding(.vertical, 8)
+                }
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(store.rvcModels.enumerated()), id: \.offset) { idx, item in
+                        let name = item["name"] as? String ?? ""
+                        let size = (item["size"] as? NSNumber)?.int64Value ?? 0
+                        let path = item["path"] as? String ?? ""
+                        let defIdx = item["default_index"] as? String ?? ""
+                        HStack(spacing: 8) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(name).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                                Text("RVC 模型 · .pth").font(.caption).foregroundColor(.secondary)
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                            Text(defIdx.isEmpty ? "—" : defIdx).font(.caption).foregroundColor(.secondary).lineLimit(1).truncationMode(.middle)
+                                .frame(width: 150, alignment: .leading)
+                            Text(bytesText(size)).font(.subheadline).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
+                            HStack(spacing: 4) {
+                                Button("访达") { reveal(path) }
+                                Button("删除") { askDelete(engine: "rvc", name: name, extra: "RVC 模型权重会移入废纸篓。") }.tint(.red)
+                            }.font(.subheadline).controlSize(.small)
+                            .frame(width: 120, alignment: .leading)
+                        }
+                        .padding(.vertical, 6).padding(.horizontal, 4)
+                        if idx < store.rvcModels.count - 1 { Divider() }
+                    }
+                }
+            }
+
+            SectionBox("本地 RVC 索引（\(store.rvcIndices.count)）", icon: "internaldrive") {
+                HStack(spacing: 8) {
+                    Text("检索索引文件").font(.caption).foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                    Text("大小").font(.caption).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
+                    Text("操作").font(.caption).foregroundColor(.secondary).frame(width: 120, alignment: .leading)
+                }.padding(.horizontal, 4)
+                Divider()
+                if store.rvcIndices.isEmpty {
+                    Text(store.loaded ? "~/SkyMS/resources/models/RVC/indices 中没有 .index 文件" : "正在读取模型…")
+                        .font(.caption).foregroundColor(.secondary).padding(.vertical, 8)
+                }
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(store.rvcIndices.enumerated()), id: \.offset) { idx, item in
+                        let name = item["name"] as? String ?? ""
+                        let size = (item["size"] as? NSNumber)?.int64Value ?? 0
+                        let path = item["path"] as? String ?? ""
+                        HStack(spacing: 8) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(name).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                                Text("added_*.index").font(.caption).foregroundColor(.secondary)
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                            Text(bytesText(size)).font(.subheadline).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
+                            HStack(spacing: 4) {
+                                Button("访达") { reveal(path) }
+                                Button("删除") { askDelete(engine: "rvc", name: name, extra: "RVC 索引文件会移入废纸篓。") }.tint(.red)
+                            }.font(.subheadline).controlSize(.small)
+                            .frame(width: 120, alignment: .leading)
+                        }
+                        .padding(.vertical, 6).padding(.horizontal, 4)
+                        if idx < store.rvcIndices.count - 1 { Divider() }
+                    }
+                }
+            }
+        }
+    }
+
     func bytesText(_ n: Int64) -> String {
         if n <= 0 { return "—" }
         return ByteCountFormatter.string(fromByteCount: n, countStyle: .file)
@@ -1394,6 +1613,7 @@ struct ModelView: View {
         case "svc": cmd = "svc_delete"; payload = ["model": item.name]
         case "lyric": cmd = "lyric_delete"; payload = ["id": item.name]
         case "cluster": cmd = "cluster_delete"; payload = ["model": item.name]
+        case "rvc": cmd = "rvc_delete"; payload = ["id": item.name]
         default: cmd = "diff_delete"; payload = ["model": item.name]
         }
         store.busy = true; store.status = "正在删除 \(item.name)…"; store.statusIsError = false

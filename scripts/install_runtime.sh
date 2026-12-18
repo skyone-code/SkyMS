@@ -63,6 +63,18 @@ setup msst-venv "$REQ/msst.txt"
 PIP_INDEX_URL="${PIP_INDEX_URL:-https://pypi.org/simple}"
 export PIP_INDEX_URL
 setup lyric-edit-venv "$REQ/lyric_edit.txt"
+# RVC 实时/离线推理：只装云端轻量依赖，torch 来自系统 pytorch-sm75
+setup rvc-venv "$REQ/rvc.txt"
+RVC_SITE="$RUNTIME/rvc-venv/lib/python3.13/site-packages"
+# transformers 通过 importlib.metadata 检查 torch 版本；系统 torch 不在 venv site-packages 内，
+# 这里补一个最小 dist-info 元数据桩（不安装任何 torch 文件）。
+mkdir -p "$RVC_SITE/torch-2.8.0.dist-info"
+cat > "$RVC_SITE/torch-2.8.0.dist-info/METADATA" <<'META'
+Metadata-Version: 2.1
+Name: torch
+Version: 2.8.0a0+gitba56102
+META
+echo "[rvc-venv] torch 元数据桩已就绪"
 
 # 修正 vector_quantize_pytorch 在当前自编译 PyTorch（无分布式支持）下的导入问题
 LYRIC_QF="$RUNTIME/lyric-edit-venv/lib/python3.13/site-packages/vector_quantize_pytorch/lookup_free_quantization.py"

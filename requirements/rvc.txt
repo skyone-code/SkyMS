@@ -1,0 +1,6 @@
+# RVC 实时/离线推理依赖（torch 由系统 /Library/SkyOneCode/pytorch-sm75 提供）
+transformers==4.49.0
+tokenizers==0.21.4
+huggingface-hub==0.36.2
+safetensors==0.8.0
+sounddevice==0.5.6

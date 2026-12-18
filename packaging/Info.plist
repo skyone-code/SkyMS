@@ -26,5 +26,7 @@
     <string>public.app-category.music</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Sky MS 需要使用麦克风进行 RVC 实时变声。</string>
 </dict>
 </plist>

@@ -28,6 +28,7 @@ let MSST_ARCHIVE_DIR = WORKSPACE + "/archive"
 let MSST_PYMSS_OUTPUT_DIR = WORKSPACE + "/output/separation/pymss"
 let SVC_INPUT_DIR = WORKSPACE + "/input/conversion"
 let SVC_OUTPUT_DIR = WORKSPACE + "/output/conversion"
+let RVC_OUTPUT_DIR = WORKSPACE + "/output/conversion/rvc"
 let SVC_DATASET_DIR = WORKSPACE + "/input/conversion/dataset_raw"
 let PIPELINE_INPUT_DIR = WORKSPACE + "/input/conversion/pipeline"
 let PIPELINE_OUTPUT_DIR = WORKSPACE + "/output/conversion/pipeline"
@@ -38,7 +39,7 @@ func ensureWorkspace() {
     for d in [MSST_INPUT_DIR, MSST_OUTPUT_DIR, MSST_ARCHIVE_DIR, MSST_PYMSS_OUTPUT_DIR,
               SVC_INPUT_DIR, SVC_OUTPUT_DIR, SVC_DATASET_DIR,
               PIPELINE_INPUT_DIR, PIPELINE_OUTPUT_DIR, SOURCE_DOWNLOAD_DIR,
-              WORKSPACE + "/input/conversion/sources", WORKSPACE + "/output/conversion/lyric_edit",
+              WORKSPACE + "/input/conversion/sources", WORKSPACE + "/output/conversion/lyric_edit", RVC_OUTPUT_DIR,
               WORKSPACE + "/resources/models", WORKSPACE + "/resources/runtime"] {
         try? fm.createDirectory(atPath: d, withIntermediateDirectories: true)
     }
@@ -492,7 +493,8 @@ struct SkyMSApp: App {
                 CommandGroup(replacing: .newItem) {}
                 CommandMenu("前往") {
                     Button("人声分离") { NotificationCenter.default.post(name: .skyMSGoPage, object: 0) }.keyboardShortcut("1", modifiers: .command)
-                    Button("歌声转换") { NotificationCenter.default.post(name: .skyMSGoPage, object: 1) }.keyboardShortcut("2", modifiers: .command)
+                    Button("声音转换") { NotificationCenter.default.post(name: .skyMSGoPage, object: 1) }.keyboardShortcut("2", modifiers: .command)
+                    Button("实时变声") { NotificationCenter.default.post(name: .skyMSGoPage, object: 9) }.keyboardShortcut("0", modifiers: .command)
                     Button("一键翻唱") { NotificationCenter.default.post(name: .skyMSGoPage, object: 4) }.keyboardShortcut("3", modifiers: .command)
                     Button("歌曲改词") { NotificationCenter.default.post(name: .skyMSGoPage, object: 8) }.keyboardShortcut("4", modifiers: .command)
                     Button("音源") { NotificationCenter.default.post(name: .skyMSGoPage, object: 5) }.keyboardShortcut("5", modifiers: .command)
@@ -585,18 +587,19 @@ struct ContentView: View {
     private let pageGroups: [(String, [SkyMSPageInfo])] = [
         ("音频", [
             SkyMSPageInfo(id: 0, title: "人声分离", sub: "MSST / PyMSS 多级分离", icon: "waveform"),
-            SkyMSPageInfo(id: 1, title: "歌声转换", sub: "SVC 推理与变调", icon: "music.note"),
+            SkyMSPageInfo(id: 1, title: "声音转换", sub: "SVC / RVC 转换与变调", icon: "music.note"),
+            SkyMSPageInfo(id: 9, title: "实时变声", sub: "RVC 实时变声 · 低延迟声卡直连", icon: "waveform.badge.mic"),
             SkyMSPageInfo(id: 4, title: "一键翻唱", sub: "分离 → 转换 → 混音", icon: "wand.and.stars"),
             SkyMSPageInfo(id: 8, title: "歌曲改词", sub: "保留旋律 · 改写歌词", icon: "text.quote"),
             SkyMSPageInfo(id: 5, title: "音源", sub: "5sing 搜索与下载", icon: "music.note.list")
         ]),
         ("模型", [
             SkyMSPageInfo(id: 2, title: "模型训练", sub: "SVC 预处理与训练", icon: "brain.head.profile"),
-            SkyMSPageInfo(id: 6, title: "模型管理", sub: "MSST / PyMSS / SVC / 改词模型", icon: "shippingbox")
+            SkyMSPageInfo(id: 6, title: "模型管理", sub: "MSST / PyMSS / SVC / RVC / 改词模型", icon: "shippingbox")
         ]),
         ("其他", [
             SkyMSPageInfo(id: 3, title: "小工具", sub: "智能音频切片", icon: "wrench.and.screwdriver"),
-            SkyMSPageInfo(id: 7, title: "环境依赖", sub: "运行环境 · SVC 依赖", icon: "cpu")
+            SkyMSPageInfo(id: 7, title: "环境依赖", sub: "运行环境 · SVC / RVC 依赖", icon: "cpu")
         ])
     ]
 
@@ -692,7 +695,7 @@ struct ContentView: View {
     @ViewBuilder
     private var detailView: some View {
         switch appState.tab {
-        case 1: SVCInferView()
+        case 1: ConvertView()
         case 2: SVCTrainView()
         case 3: SVCToolsView()
         case 4: PipelineView()
@@ -700,6 +703,7 @@ struct ContentView: View {
         case 6: ModelView()
         case 7: EnvironmentView()
         case 8: LyricEditView()
+        case 9: RealtimeView()
         default: MSSTView()
         }
     }

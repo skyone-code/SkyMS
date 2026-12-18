@@ -1306,6 +1306,185 @@ def svc_train_pretrain_download(a):
     return {"ok": True, "message": f"已安装 SVC 训练底模：{name}", "id": item_id}
 
 
+# ---------------------------------------------------------------------------
+# RVC 运行底模（hubert_base / rmvpe）与本地模型（weights / indices）
+# 底模全部放云端下载到 ~/SkyMS/resources/models/RVC/pretrain，不进 App。
+# ---------------------------------------------------------------------------
+RVC_ROOT = os.path.join(MODELS_ROOT, "RVC")
+RVC_WEIGHTS = os.path.join(RVC_ROOT, "weights")
+RVC_INDICES = os.path.join(RVC_ROOT, "indices")
+RVC_PRETRAIN = os.path.join(RVC_ROOT, "pretrain")
+_RVC_HF = "https://huggingface.co/lj1995/VoiceConversionWebUI/resolve/main/"
+_RVC_MIRROR = "https://hf-mirror.com/lj1995/VoiceConversionWebUI/resolve/main/"
+
+def _rvc_urls(rel):
+    return [_RVC_HF + rel, _RVC_MIRROR + rel]
+
+RVC_ASSET_CATALOG = [
+    {
+        "id": "hubert_base", "name": "RVC HuBERT 编码器（hubert_base）",
+        "desc": "RVC v1/v2 特征编码器（Transformers 格式，约 180 MiB）",
+        "kind": "files",
+        "files": [
+            {"rel": "hubert_base/config.json", "size": 1492, "urls": _rvc_urls("hubert_base/config.json")},
+            {"rel": "hubert_base/preprocessor_config.json", "size": 225, "urls": _rvc_urls("hubert_base/preprocessor_config.json")},
+            {"rel": "hubert_base/pytorch_model.bin", "size": 189206711, "urls": _rvc_urls("hubert_base/pytorch_model.bin")},
+        ],
+    },
+    {
+        "id": "rmvpe", "name": "RVC RMVPE F0 预测器",
+        "desc": "RVC 官方实时默认音高提取模型（rmvpe.pt，约 173 MiB）",
+        "kind": "files",
+        "files": [
+            {"rel": "rmvpe.pt", "size": 181184272, "urls": _rvc_urls("rmvpe.pt")},
+        ],
+    },
+]
+
+def _rvc_asset_installed(item):
+    for f in item.get("files") or []:
+        p = os.path.join(RVC_PRETRAIN, f["rel"])
+        if not os.path.isfile(p):
+            return False
+        exp = int(f.get("size") or 0)
+        if exp and fsize(p) != exp:
+            return False
+    return True
+
+def rvc_assets_list(a=None):
+    rows = []
+    for it in RVC_ASSET_CATALOG:
+        installed = _rvc_asset_installed(it)
+        total = sum(int(f.get("size") or 0) for f in it["files"])
+        rows.append({
+            "id": it["id"], "name": it["name"], "desc": it["desc"],
+            "size": total, "installed": installed, "required": True,
+            "path": os.path.join(RVC_PRETRAIN, "hubert_base" if it["id"] == "hubert_base" else "rmvpe.pt"),
+        })
+    return {"items": rows, "pretrain_dir": RVC_PRETRAIN}
+
+def rvc_assets_download(a):
+    item_id = str(a.get("id") or "").strip()
+    item = next((it for it in RVC_ASSET_CATALOG if it["id"] == item_id), None)
+    if not item:
+        raise RuntimeError("未知的 RVC 底模：" + item_id)
+    os.makedirs(RVC_PRETRAIN, exist_ok=True)
+    if _rvc_asset_installed(item):
+        return {"ok": True, "message": f"已安装 {item['name']}，无需重复下载", "id": item_id}
+    files = item.get("files") or []
+    total = sum(int(f.get("size") or 0) for f in files) or 1
+    done = 0
+    name = item["name"]
+    for f in files:
+        dest = os.path.join(RVC_PRETRAIN, f["rel"])
+        ensure_parent(dest)
+        expected = int(f.get("size") or 0)
+        if os.path.isfile(dest) and (not expected or fsize(dest) == expected):
+            done += expected
+            continue
+        def on_prog(frac, base=done, exp=expected):
+            emit_progress(1 + (base + frac * exp) * 98.0 / total, f"正在下载 {name} · {int(frac * 100)}%")
+        emit_progress(1 + done * 98.0 / total, f"开始下载 {name}")
+        last_err = None
+        for attempt in range(3):
+            try:
+                _download_file(f["urls"], dest, timeout=180, expected_size=expected, on_progress=on_prog)
+                if expected and fsize(dest) != expected:
+                    raise RuntimeError(f"大小校验失败：{f['rel']}（实际 {fsize(dest)} / 预期 {expected}）")
+                last_err = None
+                break
+            except Exception as e:
+                last_err = e
+                try:
+                    if os.path.exists(dest):
+                        os.remove(dest)
+                except OSError:
+                    pass
+                if attempt < 2:
+                    time.sleep(1.5)
+        if last_err is not None:
+            raise last_err
+        done += expected
+    emit_progress(100, f"下载完成：{name}")
+    return {"ok": True, "message": f"已安装 RVC 底模：{name}", "id": item_id}
+
+def _rvc_list_models():
+    weights = []
+    if os.path.isdir(RVC_WEIGHTS):
+        for fn in sorted(os.listdir(RVC_WEIGHTS)):
+            if not fn.lower().endswith(".pth"):
+                continue
+            p = os.path.join(RVC_WEIGHTS, fn)
+            if not os.path.isfile(p):
+                continue
+            stem = os.path.splitext(fn)[0]
+            match = ""
+            if os.path.isdir(RVC_INDICES):
+                cands = [x for x in os.listdir(RVC_INDICES) if x.lower().endswith(".index") and ("trained" not in x.lower())]
+                exact = next((x for x in cands if os.path.splitext(x)[0].lower() == stem.lower()), "")
+                if not exact:
+                    pref = [x for x in cands if stem.lower() in os.path.splitext(x)[0].lower()]
+                    exact = sorted(pref)[0] if pref else ""
+                match = exact
+            weights.append({
+                "id": fn, "engine": "rvc", "name": fn, "stem": stem,
+                "size": fsize(p), "exists": True, "path": p, "default_index": match,
+            })
+    indices = []
+    if os.path.isdir(RVC_INDICES):
+        for fn in sorted(os.listdir(RVC_INDICES)):
+            if not fn.lower().endswith(".index"):
+                continue
+            p = os.path.join(RVC_INDICES, fn)
+            if os.path.isfile(p):
+                indices.append({"id": fn, "name": fn, "size": fsize(p), "path": p})
+    return weights, indices
+
+def rvc_import(a):
+    files = a.get("files") or ([a.get("file")] if a.get("file") else [])
+    overwrite = bool(a.get("overwrite", True))
+    os.makedirs(RVC_WEIGHTS, exist_ok=True)
+    os.makedirs(RVC_INDICES, exist_ok=True)
+    imported = []
+    for src in files:
+        src = os.path.abspath(os.path.expanduser(str(src)))
+        if not os.path.isfile(src):
+            raise RuntimeError("文件不存在：" + src)
+        low = src.lower()
+        if low.endswith(".pth"):
+            dst = os.path.join(RVC_WEIGHTS, os.path.basename(src))
+        elif low.endswith(".index"):
+            dst = os.path.join(RVC_INDICES, os.path.basename(src))
+        else:
+            continue
+        if os.path.abspath(dst) == src:
+            imported.append(dst)
+            continue
+        if os.path.exists(dst) and not overwrite:
+            raise RuntimeError("目标已存在：" + os.path.basename(dst))
+        shutil.copy2(src, dst)
+        imported.append(dst)
+    if not imported:
+        raise RuntimeError("未找到 .pth 或 .index 文件")
+    return {"ok": True, "imported": imported}
+
+def rvc_delete(a):
+    item_id = str(a.get("id") or a.get("file") or "").strip()
+    if ":" in item_id:
+        kind, name = item_id.split(":", 1)
+        base = RVC_WEIGHTS if kind == "weights" else RVC_INDICES
+    else:
+        name = item_id
+        base = RVC_INDICES if name.lower().endswith(".index") else RVC_WEIGHTS
+    if "/" in name or "\\" in name or name in ("", ".", ".."):
+        raise RuntimeError("非法文件名")
+    p = os.path.join(base, name)
+    if not os.path.isfile(p):
+        raise RuntimeError("模型文件不存在：" + name)
+    trash_file(p)
+    return {"ok": True, "deleted": name}
+
+
 def list_all():
     zh = read_json(MSST_ZH)
     items = []
@@ -1394,6 +1573,7 @@ def list_all():
                 "path": p,
             })
 
+    rvc_weights, rvc_indices = _rvc_list_models()
     return {
         "msst": items,
         "pymss": pymss_list(),
@@ -1401,6 +1581,8 @@ def list_all():
         "diffusions": diff_items,
         "svc_clusters": cluster_items,
         "lyric": lyric_list(),
+        "rvc_models": rvc_weights,
+        "rvc_indices": rvc_indices,
         "paths": {
             "msst_pretrain": MSST_PRETRAIN,
             "msst_configs": MSST_CONFIGS,
@@ -1408,6 +1590,9 @@ def list_all():
             "svc_models": SVC_MODELS,
             "svc_diffusion": SVC_DIFF,
             "lyric_root": LYRIC_ROOT,
+            "rvc_weights": RVC_WEIGHTS,
+            "rvc_indices": RVC_INDICES,
+            "rvc_pretrain": RVC_PRETRAIN,
         },
     }
 
@@ -1936,6 +2121,14 @@ def main():
             res = lyric_export(o)
         elif cmd == "lyric_import":
             res = lyric_import(o)
+        elif cmd == "rvc_assets_list":
+            res = rvc_assets_list(o)
+        elif cmd == "rvc_assets_download":
+            res = rvc_assets_download(o)
+        elif cmd == "rvc_import":
+            res = rvc_import(o)
+        elif cmd == "rvc_delete":
+            res = rvc_delete(o)
         else:
             raise RuntimeError("未知命令: " + cmd)
         print("@@JSON@@" + json.dumps(res, ensure_ascii=False), flush=True)

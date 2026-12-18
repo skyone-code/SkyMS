@@ -75,6 +75,7 @@ struct SVCInferView: View {
     @AppStorage("svc.diffusion_speedup") var diffusionSpeedup = "10"
     @AppStorage("svc.device") var device = "Auto"
     @AppStorage("svc.output_dir") var outputDir = SVC_OUTPUT_DIR
+    @AppStorage("convert.tab") var convertTab = "svc"
     @State var inputs: [String] = []
     @State var outputs: [String] = []
     @State var sourceLabel = "单个音频或文件夹"
@@ -247,7 +248,8 @@ struct SVCInferView: View {
                 }
                 .padding(16)
             }
-            .skyMSPageHeader(title: "歌声转换", sub: "自动读取 models 与 logs/44k、configs 中的模型和配置", icon: "music.note") {
+            .skyMSPageHeader(title: "声音转换", sub: "SVC 歌声转换 · 自动读取 models 与 logs/44k、configs 中的模型和配置", icon: "music.note") {
+                ConvertTabBar(tab: $convertTab)
                 Button("开始转换") { infer() }.buttonStyle(SkyMSPrimaryButtonStyle()).disabled(backend.running || inputs.isEmpty || model.isEmpty)
                 SkyMSRefreshButton(help: "刷新模型与选项") { refreshAndDefaults(force: false) }
                     .disabled(backend.running)
