@@ -2,7 +2,8 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$ROOT/dist/Sky MS.app"
-OUT="$ROOT/dist/Sky MS-1.0.dmg"
+VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$ROOT/packaging/Info.plist")"
+OUT="$ROOT/dist/Sky MS-$VERSION.dmg"
 STAGE="$ROOT/dist/dmg-stage"
 RWDMG="$ROOT/dist/SkyMS-rw.dmg"
 BG="$ROOT/packaging/assets/dmg-background.png"
