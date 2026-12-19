@@ -1,0 +1,75 @@
+#!/bin/sh
+# Sky MS · Tela (MiniMax-H3) 启动包装器
+# App 只内置轻量桥接脚本；Tela 可执行文件、ffmpeg、模型权重全部在 ~/SkyMS 用户目录，按需云端下载。
+DIR="$(cd "$(dirname "$0")" && pwd -P)" || exit 1
+WS="${SKYMS_WORKSPACE:-${MSST_SVC_WORKSPACE:-$HOME/SkyMS}}"
+RUNTIME="$WS/resources/runtime"
+TELART="$RUNTIME/tela"
+SVCDIR="$DIR/engines/svc"
+
+find_python13() {
+  for p in "${SKYMS_PYTHON:-${MSST_SVC_PYTHON:-}}" \
+           "/Library/Frameworks/Python.framework/Versions/3.13/bin/python3.13" \
+           "/usr/local/bin/python3.13" \
+           "/opt/homebrew/bin/python3.13" \
+           "$(command -v python3.13 2>/dev/null)"; do
+    [ -n "$p" ] && [ -x "$p" ] || continue
+    if "$p" -c 'import sys; raise SystemExit(0 if sys.version_info[:2] == (3, 13) else 1)' >/dev/null 2>&1; then
+      echo "$p"
+      return 0
+    fi
+  done
+  return 1
+}
+
+PY="$(find_python13)" || {
+  echo "错误：未找到系统 Python 3.13（只支持 3.13.x，不支持其他版本）。" >&2
+  exit 78
+}
+
+if [ -n "${SKYMS_PYTORCH_HOME:-${MSST_PYTORCH_HOME:-}}" ]; then
+  PT="${SKYMS_PYTORCH_HOME:-${MSST_PYTORCH_HOME:-}}"
+elif [ -f "/Library/SkyOneCode/pytorch-sm75/env.sh" ]; then
+  PT="/Library/SkyOneCode/pytorch-sm75"
+else
+  PT="$HOME/msst-test/Hackintosh-cuda-pytorch-v2.8.0-sm75"
+fi
+if [ ! -f "$PT/env.sh" ]; then
+  echo "错误：未找到系统 PyTorch 环境：$PT/env.sh" >&2
+  exit 79
+fi
+. "$PT/env.sh"
+
+RVC_SITE="$RUNTIME/rvc-venv/lib/python3.13/site-packages"
+MSST_SITE="$RUNTIME/msst-venv/lib/python3.13/site-packages"
+SVC_SITE="$RUNTIME/svc-venv/lib/python3.13/site-packages"
+
+# 顺序保证 transformers 4.49（rvc-venv）优先于 svc-venv 的其他版本；PIL 从 svc-venv 取。
+export PYTHONPATH="$RVC_SITE:$PYTHONPATH:$SVC_SITE:$MSST_SITE:$SVCDIR/_macos_compat:$SVCDIR"
+export PYTHONUNBUFFERED=1
+export PYTORCH_SKIP_CUDNN_COMPATIBILITY_CHECK=1
+if [ -f "$SVC_SITE/certifi/cacert.pem" ]; then
+  export SSL_CERT_FILE="$SVC_SITE/certifi/cacert.pem"
+fi
+
+# Tela 运行时（CUDA sm75 / 用户目录 / 模型）
+if [ -d "/Library/SkyOneCode/cuda-sm75/lib" ]; then
+  export DYLD_LIBRARY_PATH="/Library/SkyOneCode/cuda-sm75/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
+fi
+if [ -f "/Library/SkyOneCode/NVK-CUDA/nvJitLink-12.9.86/libnvJitLink.so.12" ]; then
+  export NVK_CUDA_NVJITLINK="/Library/SkyOneCode/NVK-CUDA/nvJitLink-12.9.86/libnvJitLink.so.12"
+fi
+export TELA_HOME="$TELART"
+export TELA_MODELS="$WS/resources/models/Tela"
+export TELA_OUTPUT_DIR="$WS/output/tela"
+export TELA_CACHE="$TELART/cache"
+export TELA_SPILL_DIR="$TELART/spill"
+export COMFYUI_MODELS="off"
+export TELA_OFFLINE="${TELA_OFFLINE:-0}"
+if [ -x "$TELART/bin/ffmpeg" ]; then export TELA_FFMPEG="$TELART/bin/ffmpeg"; fi
+if [ -x "$TELART/bin/ffprobe" ]; then export TELA_FFPROBE="$TELART/bin/ffprobe"; fi
+export PATH="$TELART/bin:$PATH"
+export SKYMS_NO_TORCH_BOOT=1
+
+cd "$DIR" || exit 1
+exec "$PY" "$@"

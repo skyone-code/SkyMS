@@ -107,7 +107,7 @@ struct PipelineView: View {
                             }
                         }
                     }
-                    SectionBox("SVC 歌声转换") {
+                    SectionBox("So-VITS-SVC 歌声转换") {
                         TwoCol {
                             CompactRow("SoVITS 模型") {
                                 FixedPicker(options: svcModelOpts, selection: $svcModel, width: 260)
@@ -121,10 +121,10 @@ struct PipelineView: View {
                             CompactRow("扩散配置") {
                                 FixedPicker(options: diffConfigOpts, selection: $diffConfig, width: 260)
                             }
-                            CompactRow("说话人") { TextField("", text: $spk).textFieldStyle(.roundedBorder).frame(width: 260) }
-                            CompactRow("变调") { TextField("", text: $trans).textFieldStyle(.roundedBorder).frame(width: 260) }
+                            CompactRow("说话人") { TextField("", text: $spk).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 260) }
+                            CompactRow("变调") { TextField("", text: $trans).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 260) }
                             CompactRow("f0 预测器") { FixedPicker(options: f0Options, selection: $f0p, width: 260) }
-                            CompactRow("浅扩散步数") { TextField("", text: $kStep).textFieldStyle(.roundedBorder).frame(width: 260) }
+                            CompactRow("浅扩散步数") { TextField("", text: $kStep).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 260) }
                         }
                         Divider()
                         HStack(spacing: 18) {
@@ -137,11 +137,15 @@ struct PipelineView: View {
                 }
                 .padding(16)
             }
-            .skyMSPageHeader(title: "一键翻唱", sub: "MSST 多级分离 → SVC 转换主 vocal → 与非 vocal 轨道混音", icon: "wand.and.stars") {
+            .skyMSPageHeader(title: "一键翻唱", sub: "MSST 多级分离 → So-VITS-SVC 转换主 vocal → 与非 vocal 轨道混音", icon: "wand.and.stars") {
                 if !outputs.isEmpty { OpenPathButton(path: outputs[0], title: "打开结果") }
-                Button("开始翻唱") { runPipe() }.buttonStyle(SkyMSPrimaryButtonStyle())
-                    .keyboardShortcut(.return)
-                    .disabled(backend.running || audio.isEmpty)
+                if backend.running {
+                    TaskStopButton()
+                } else {
+                    Button("开始翻唱") { runPipe() }.buttonStyle(SkyMSPrimaryButtonStyle())
+                        .keyboardShortcut(.return)
+                        .disabled(audio.isEmpty)
+                }
                 SkyMSRefreshButton(help: "刷新模型") {
                     msstStore.load(force: true)
                     svcStore.refresh(backend, force: true)

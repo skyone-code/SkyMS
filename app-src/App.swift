@@ -30,6 +30,12 @@ let SVC_INPUT_DIR = WORKSPACE + "/input/conversion"
 let SVC_OUTPUT_DIR = WORKSPACE + "/output/conversion"
 let RVC_OUTPUT_DIR = WORKSPACE + "/output/conversion/rvc"
 let SVC_DATASET_DIR = WORKSPACE + "/input/conversion/dataset_raw"
+let RVC_TRAIN_DATASET_DIR = WORKSPACE + "/input/conversion/dataset_raw_rvc"
+let RVC_TRAIN_OUTPUT_DIR = WORKSPACE + "/output/conversion/training/rvc"
+let RVC_MODELS_DIR = WORKSPACE + "/resources/models/RVC"
+let RVC_WEIGHTS_DIR = RVC_MODELS_DIR + "/weights"
+let RVC_INDICES_DIR = RVC_MODELS_DIR + "/indices"
+let RVC_PRETRAIN_DIR = RVC_MODELS_DIR + "/pretrain"
 let PIPELINE_INPUT_DIR = WORKSPACE + "/input/conversion/pipeline"
 let PIPELINE_OUTPUT_DIR = WORKSPACE + "/output/conversion/pipeline"
 let SOURCE_DOWNLOAD_DIR = WORKSPACE + "/input/conversion/sources/5sing"
@@ -37,9 +43,10 @@ let SOURCE_DOWNLOAD_DIR = WORKSPACE + "/input/conversion/sources/5sing"
 func ensureWorkspace() {
     let fm = FileManager.default
     for d in [MSST_INPUT_DIR, MSST_OUTPUT_DIR, MSST_ARCHIVE_DIR, MSST_PYMSS_OUTPUT_DIR,
-              SVC_INPUT_DIR, SVC_OUTPUT_DIR, SVC_DATASET_DIR,
+              SVC_INPUT_DIR, SVC_OUTPUT_DIR, SVC_DATASET_DIR, RVC_TRAIN_DATASET_DIR,
               PIPELINE_INPUT_DIR, PIPELINE_OUTPUT_DIR, SOURCE_DOWNLOAD_DIR,
               WORKSPACE + "/input/conversion/sources", WORKSPACE + "/output/conversion/lyric_edit", RVC_OUTPUT_DIR,
+              RVC_TRAIN_OUTPUT_DIR, RVC_WEIGHTS_DIR, RVC_INDICES_DIR, RVC_PRETRAIN_DIR,
               WORKSPACE + "/resources/models", WORKSPACE + "/resources/runtime"] {
         try? fm.createDirectory(atPath: d, withIntermediateDirectories: true)
     }
@@ -118,8 +125,9 @@ final class Backend {
         }
     }
 
-    func run(_ executable: String, _ args: [String], onFinish: ((Int32) -> Void)? = nil) {
-        if running { return }
+    @discardableResult
+    func run(_ executable: String, _ args: [String], onFinish: ((Int32) -> Void)? = nil) -> Bool {
+        if running { return false }
         running = true; log = ""; lastObj = nil; progress = 0; progressLabel = "准备中…"; stageBase = 0; stageEnd = 100
         let p = Process()
         self.process = p
@@ -162,6 +170,7 @@ final class Backend {
                 onFinish?(code)
             }
         }
+        return true
     }
     private func consume(_ line: String) {
         if line.hasPrefix("@@RANGE@@") {
@@ -528,50 +537,39 @@ private struct SidebarStatusFooter: View {
     private var statusColor: Color { backend.running ? .orange : .green }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 9) {
-                ZStack {
-                    Circle().fill(statusColor.opacity(0.14)).frame(width: 22, height: 22)
-                    Circle().fill(statusColor).frame(width: 6, height: 6)
-                        .shadow(color: statusColor.opacity(0.65), radius: 4, x: 0, y: 0)
-                }
-                .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("核心服务")
-                        .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                    Text(backend.running ? "运行中" : "引擎空闲")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(.primary.opacity(0.86))
-                    if backend.running {
-                        Text(backend.progressLabel.isEmpty ? "正在处理音频" : backend.progressLabel)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                }
-                Spacer(minLength: 0)
-                if backend.running {
-                    Button { backend.stop() } label: {
-                        Image(systemName: "stop.fill")
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(.red)
-                            .frame(width: 22, height: 22)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .help("终止当前任务")
-                    .accessibilityLabel("终止当前任务")
-                }
+        HStack(spacing: 9) {
+            ZStack {
+                Circle().fill(statusColor.opacity(0.14)).frame(width: 22, height: 22)
+                Circle().fill(statusColor).frame(width: 6, height: 6)
+                    .shadow(color: statusColor.opacity(0.65), radius: 4, x: 0, y: 0)
             }
-            if backend.running {
-                ProgressView(value: max(0, min(1, backend.progress)))
-                    .progressViewStyle(.linear)
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 0) {
+                Text("核心服务")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Text(backend.running ? "运行中" : "引擎空闲")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(.primary.opacity(0.86))
             }
+            Spacer(minLength: 0)
         }
+        .frame(height: 28)
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .padding(.bottom, 4)
+    }
+}
+
+/// 运行中显示在页头操作区的明确「停止」按钮；未运行时自动隐藏。
+struct TaskStopButton: View {
+    @Environment(Backend.self) private var backend
+    var body: some View {
+        if backend.running {
+            Button("停止") { backend.stop() }
+                .buttonStyle(SkyMSPrimaryButtonStyle())
+                .help("终止当前任务")
+        }
     }
 }
 
@@ -581,25 +579,29 @@ struct ContentView: View {
     @StateObject var sourceStore = SourceStore()
     @StateObject var msstStore = MSSTStore()
     @StateObject var secondSVCStore = SVCStore()
+    @StateObject var rvcStore = RVCStore()
     @StateObject var modelStore = ModelStore()
     @StateObject var pythonRuntime = PythonRuntime()
 
     private let pageGroups: [(String, [SkyMSPageInfo])] = [
         ("音频", [
             SkyMSPageInfo(id: 0, title: "人声分离", sub: "MSST / PyMSS 多级分离", icon: "waveform"),
-            SkyMSPageInfo(id: 1, title: "声音转换", sub: "SVC / RVC 转换与变调", icon: "music.note"),
+            SkyMSPageInfo(id: 1, title: "声音转换", sub: "So-VITS-SVC / RVC 转换与变调", icon: "music.note"),
             SkyMSPageInfo(id: 9, title: "实时变声", sub: "RVC 实时变声 · 低延迟声卡直连", icon: "waveform.badge.mic"),
             SkyMSPageInfo(id: 4, title: "一键翻唱", sub: "分离 → 转换 → 混音", icon: "wand.and.stars"),
             SkyMSPageInfo(id: 8, title: "歌曲改词", sub: "保留旋律 · 改写歌词", icon: "text.quote"),
             SkyMSPageInfo(id: 5, title: "音源", sub: "5sing 搜索与下载", icon: "music.note.list")
         ]),
+        ("视频", [
+            SkyMSPageInfo(id: 10, title: "H3 视频", sub: "MiniMax-H3 · Tela · 云端模型", icon: "film")
+        ]),
         ("模型", [
-            SkyMSPageInfo(id: 2, title: "模型训练", sub: "SVC 预处理与训练", icon: "brain.head.profile"),
-            SkyMSPageInfo(id: 6, title: "模型管理", sub: "MSST / PyMSS / SVC / RVC / 改词模型", icon: "shippingbox")
+            SkyMSPageInfo(id: 2, title: "模型训练", sub: "So-VITS-SVC / RVC 预处理与训练", icon: "brain.head.profile"),
+            SkyMSPageInfo(id: 6, title: "模型管理", sub: "MSST / PyMSS / So-VITS-SVC / RVC / H3 / 改词模型", icon: "shippingbox")
         ]),
         ("其他", [
             SkyMSPageInfo(id: 3, title: "小工具", sub: "智能音频切片", icon: "wrench.and.screwdriver"),
-            SkyMSPageInfo(id: 7, title: "环境依赖", sub: "运行环境 · SVC / RVC 依赖", icon: "cpu")
+            SkyMSPageInfo(id: 7, title: "环境依赖", sub: "运行环境 · So-VITS-SVC / RVC / Tela 依赖", icon: "cpu")
         ])
     ]
 
@@ -616,6 +618,7 @@ struct ContentView: View {
         .environmentObject(sourceStore)
         .environmentObject(msstStore)
         .environmentObject(secondSVCStore)
+        .environmentObject(rvcStore)
         .environmentObject(modelStore)
         .sheet(isPresented: $pythonRuntime.needsInstall) {
             PythonInstallSheet(runtime: pythonRuntime).interactiveDismissDisabled(true)
@@ -696,7 +699,7 @@ struct ContentView: View {
     private var detailView: some View {
         switch appState.tab {
         case 1: ConvertView()
-        case 2: SVCTrainView()
+        case 2: TrainView()
         case 3: SVCToolsView()
         case 4: PipelineView()
         case 5: SourceView()
@@ -704,6 +707,7 @@ struct ContentView: View {
         case 7: EnvironmentView()
         case 8: LyricEditView()
         case 9: RealtimeView()
+        case 10: TelaView()
         default: MSSTView()
         }
     }
@@ -804,13 +808,12 @@ struct FixedPicker: NSViewRepresentable {
     }
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeNSView(context: Context) -> NSPopUpButton {
-        let b = NSPopUpButton(frame: .zero, pullsDown: false)
+        let b = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: width, height: 28), pullsDown: false)
         b.controlSize = .regular
         b.target = context.coordinator
         b.action = #selector(Coordinator.action(_:))
-        b.translatesAutoresizingMaskIntoConstraints = false
-        b.widthAnchor.constraint(equalToConstant: width).isActive = true
-        b.heightAnchor.constraint(equalToConstant: 28).isActive = true
+        b.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        b.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         return b
     }
     func updateNSView(_ b: NSPopUpButton, context: Context) {
@@ -825,7 +828,10 @@ struct FixedPicker: NSViewRepresentable {
         }
     }
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSPopUpButton, context: Context) -> CGSize? {
-        CGSize(width: width, height: 28)
+        // 最大宽度保持原设计值；窗口变窄时跟随可用宽度实时收缩。
+        let available = proposal.width ?? width
+        let w = available.isFinite ? min(width, max(48, available)) : width
+        return CGSize(width: w, height: 28)
     }
 }
 
@@ -849,12 +855,19 @@ struct TwoCol<Content: View>: View {
     let content: () -> Content
     init(@ViewBuilder content: @escaping () -> Content) { self.content = content }
     var body: some View {
-        // 宽屏两列；内容区不足两列舒适宽度时自动降为单列，避免标签与输入框相撞。
-        LazyVGrid(
-            columns: [GridItem(.adaptive(minimum: 360, maximum: .infinity), spacing: 18, alignment: .leading)],
-            alignment: .leading,
-            spacing: 8
-        ) { content() }
+        // 宽屏保持两列；当页面被右侧预览窗挤窄时自动折成单列，避免下拉框被压扁。
+        ViewThatFits(in: .horizontal) {
+            LazyVGrid(
+                columns: [
+                    GridItem(.flexible(minimum: 300), spacing: 18, alignment: .leading),
+                    GridItem(.flexible(minimum: 300), spacing: 18, alignment: .leading)
+                ],
+                alignment: .leading,
+                spacing: 8
+            ) { content() }
+            .frame(minWidth: 680, alignment: .leading)
+            VStack(alignment: .leading, spacing: 8) { content() }
+        }
     }
 }
 
@@ -985,7 +998,7 @@ struct PickerRow: View {
             Picker("", selection: $selection) {
                 ForEach(options, id: \.0) { Text($0.1).tag($0.0) }
             }
-            .labelsHidden().fixedSize().frame(width: width, alignment: .leading)
+            .labelsHidden().frame(maxWidth: width, alignment: .leading)
             .onChange(of: selection) { _, v in onChange?(v) }
         }
     }

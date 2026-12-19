@@ -18,7 +18,9 @@ struct SVCToolsView: View {
                 }
                 .padding(16)
             }
-            .skyMSPageHeader(title: "小工具", sub: "智能音频切片", icon: "wrench.and.screwdriver")
+            .skyMSPageHeader(title: "小工具", sub: "智能音频切片", icon: "wrench.and.screwdriver") {
+                TaskStopButton()
+            }
             RunProgress().padding(.horizontal, 16)
             CompactLog().padding(.horizontal, 16).padding(.bottom, 12)
         }
@@ -40,10 +42,10 @@ struct SVCToolsView: View {
                 Button("恢复默认") { sliceOut = SVC_DATASET_DIR }.disabled(sliceOut == SVC_DATASET_DIR).fixedSize()
             }
             TwoCol {
-                CompactRow("最大时长（秒）") { TextField("", text: $maxSec).textFieldStyle(.roundedBorder).frame(width: 260) }
-                CompactRow("最小时长（秒）") { TextField("", text: $minSec).textFieldStyle(.roundedBorder).frame(width: 260) }
-                CompactRow("最短静音（秒）") { TextField("", text: $minSil).textFieldStyle(.roundedBorder).frame(width: 260) }
-                CompactRow("保留静音（秒）") { TextField("", text: $maxKept).textFieldStyle(.roundedBorder).frame(width: 260) }
+                CompactRow("最大时长（秒）") { TextField("", text: $maxSec).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 260) }
+                CompactRow("最小时长（秒）") { TextField("", text: $minSec).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 260) }
+                CompactRow("最短静音（秒）") { TextField("", text: $minSil).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 260) }
+                CompactRow("保留静音（秒）") { TextField("", text: $maxKept).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 260) }
             }
             HStack {
                 Spacer()

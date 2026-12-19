@@ -22,6 +22,8 @@ struct EnvironmentView: View {
     @State private var loading = true
     @State private var installing = false
     @State private var installMessage = ""
+    @State private var envTab = "base"
+    @State private var showMirrorSheet = false
 
     private let githubReleases = "https://github.com/skyone-code/nvidia-macos-driver-LAPQC71/releases"
     private let giteeReleases = "https://gitee.com/skyone021396/nvidia-macos-driver-LAPQC71/releases"
@@ -29,89 +31,136 @@ struct EnvironmentView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    SectionBox("运行环境") {
-                        EnvComponentRow(
-                            title: "系统 Python 3.13",
-                            subtitle: "Sky MS 推理运行时（仅支持 3.13.x）",
-                            status: snapshot.pythonReady ? "已安装" : "未检测到",
-                            ok: snapshot.pythonReady,
-                            detail: snapshot.pythonReady
-                                ? "\(snapshot.pythonVersion) · \(snapshot.pythonPath)"
-                                : "未找到系统 Python 3.13",
-                            actionTitle: snapshot.pythonReady ? nil : "官方下载页",
-                            actionURL: snapshot.pythonReady ? nil : pythonDownloads
-                        )
-                        Divider()
-                        EnvComponentRow(
-                            title: "CUDA 用户态（NVK-CUDA sm_75）",
-                            subtitle: "安装目录：/Library/SkyOneCode/cuda-sm75",
-                            status: snapshot.cudaReady ? "已安装" : "未检测到",
-                            ok: snapshot.cudaReady,
-                            detail: snapshot.cudaReady ? "版本 \(snapshot.cudaVersion)" : "未找到 libcuda_nvk / VERSION",
-                            folder: snapshot.cudaReady ? "/Library/SkyOneCode/cuda-sm75" : nil
-                        )
-                        Divider()
-                        EnvComponentRow(
-                            title: "PyTorch 适配包（sm_75）",
-                            subtitle: "安装目录：/Library/SkyOneCode/pytorch-sm75",
-                            status: snapshot.torchReady ? "已安装" : "未检测到",
-                            ok: snapshot.torchReady,
-                            detail: snapshot.torchReady ? snapshot.torchVersion : "未找到 torch 适配运行时",
-                            folder: snapshot.torchReady ? "/Library/SkyOneCode/pytorch-sm75" : nil
-                        )
-                        Divider()
-                        EnvComponentRow(
-                            title: "Sky MS 运行依赖",
-                            subtitle: "工作区：\(WORKSPACE)/resources/runtime",
-                            status: installing ? "安装中" : (snapshot.runtimeReady ? "已就绪" : "不完整"),
-                            ok: snapshot.runtimeReady,
-                            detail: installing ? (installMessage.isEmpty ? "正在创建虚拟环境并安装 Python 依赖…" : installMessage) : snapshot.runtimeDetail,
-                            folder: snapshot.runtimeReady ? WORKSPACE + "/resources/runtime" : nil,
-                            extraButtonTitle: "安装 / 修复依赖",
-                            extraButtonDisabled: installing,
-                            extraAction: { installRuntime() }
-                        )
-                        if installing {
-                            ProgressView().controlSize(.small)
-                        } else if !installMessage.isEmpty {
-                            Text(installMessage).font(.caption).foregroundColor(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
+            SkySegmentedTabs(selection: $envTab, items: [
+                SkySegmentedTabItem("base", "基础运行环境", icon: "cpu"),
+                SkySegmentedTabItem("svc", "So-VITS-SVC 依赖", icon: "music.mic"),
+                SkySegmentedTabItem("rvc", "RVC 依赖", icon: "waveform.badge.mic"),
+                SkySegmentedTabItem("tela", "Tela / H3", icon: "film")
+            ])
+            .frame(maxWidth: 580, alignment: .leading)
+            .padding(.horizontal, 20).padding(.top, 8)
+
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        if envTab == "base" {
+                            SectionBox("运行环境") {
+                                EnvComponentRow(
+                                    title: "系统 Python 3.13",
+                                    subtitle: "Sky MS 推理运行时（仅支持 3.13.x）",
+                                    status: snapshot.pythonReady ? "已安装" : "未检测到",
+                                    ok: snapshot.pythonReady,
+                                    detail: snapshot.pythonReady
+                                        ? "\(snapshot.pythonVersion) · \(snapshot.pythonPath)"
+                                        : "未找到系统 Python 3.13",
+                                    actionTitle: snapshot.pythonReady ? nil : "官方下载页",
+                                    actionURL: snapshot.pythonReady ? nil : pythonDownloads
+                                )
+                                Divider()
+                                EnvComponentRow(
+                                    title: "CUDA 用户态（NVK-CUDA sm_75）",
+                                    subtitle: "安装目录：/Library/SkyOneCode/cuda-sm75",
+                                    status: snapshot.cudaReady ? "已安装" : "未检测到",
+                                    ok: snapshot.cudaReady,
+                                    detail: snapshot.cudaReady ? "版本 \(snapshot.cudaVersion)" : "未找到 libcuda_nvk / VERSION",
+                                    folder: snapshot.cudaReady ? "/Library/SkyOneCode/cuda-sm75" : nil
+                                )
+                                Divider()
+                                EnvComponentRow(
+                                    title: "PyTorch 适配包（sm_75）",
+                                    subtitle: "安装目录：/Library/SkyOneCode/pytorch-sm75",
+                                    status: snapshot.torchReady ? "已安装" : "未检测到",
+                                    ok: snapshot.torchReady,
+                                    detail: snapshot.torchReady ? snapshot.torchVersion : "未找到 torch 适配运行时",
+                                    folder: snapshot.torchReady ? "/Library/SkyOneCode/pytorch-sm75" : nil
+                                )
+                                Divider()
+                                EnvComponentRow(
+                                    title: "Sky MS 运行依赖",
+                                    subtitle: "工作区：\(WORKSPACE)/resources/runtime",
+                                    status: installing ? "安装中" : (snapshot.runtimeReady ? "已就绪" : "不完整"),
+                                    ok: snapshot.runtimeReady,
+                                    detail: installing ? (installMessage.isEmpty ? "正在创建虚拟环境并安装 Python 依赖…" : installMessage) : snapshot.runtimeDetail,
+                                    folder: snapshot.runtimeReady ? WORKSPACE + "/resources/runtime" : nil,
+                                    extraButtonTitle: "安装 / 修复依赖",
+                                    extraButtonDisabled: installing,
+                                    extraAction: { installRuntime() }
+                                )
+                                if installing {
+                                    ProgressView().controlSize(.small)
+                                } else if !installMessage.isEmpty {
+                                    Text(installMessage).font(.caption).foregroundColor(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+
+                            SectionBox("组件发布页") {
+                                VStack(alignment: .leading, spacing: 10) {
+                                    Text("CUDA 用户态与 PyTorch 适配包和 Sky CC「驱动组件」使用同一套发布仓库。这里只提供发布页入口，下载与安装请前往对应平台。")
+                                        .font(.callout)
+                                        .foregroundColor(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    ReleaseLinkRow(
+                                        platform: "GitHub",
+                                        repo: "skyone-code/nvidia-macos-driver-LAPQC71",
+                                        url: githubReleases
+                                    )
+                                    ReleaseLinkRow(
+                                        platform: "Gitee",
+                                        repo: "skyone021396/nvidia-macos-driver-LAPQC71",
+                                        url: giteeReleases
+                                    )
+                                }
+                            }
+
+                            SectionBox("下载源与镜像") {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text("所有必装依赖按「自定义源 → 官方直链 → 固定镜像 → 配置的 HF / GitHub 镜像」自动回退；公共代理不保证长期可用，可在这里修改，配置保存在 ~/SkyMS/config/mirrors.json。")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    Button("编辑镜像设置…") { showMirrorSheet = true }
+                                }
+                            }
+                        } else if envTab == "svc" {
+                            SVCDependencySections()
+                        } else if envTab == "rvc" {
+                            RVCDependencySection().id("env_rvc")
+                            RVCTrainingDependencySection().id("env_rvc_train")
+                        } else {
+                            TelaDependencySection().id("env_tela_runtime")
+                            TelaModelDependencySection().id("env_tela_models")
                         }
                     }
-
-                    SVCDependencySections()
-                    RVCDependencySection()
-
-                    SectionBox("组件发布页") {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("CUDA 用户态与 PyTorch 适配包和 Sky CC「驱动组件」使用同一套发布仓库。这里只提供发布页入口，下载与安装请前往对应平台。")
-                                .font(.callout)
-                                .foregroundColor(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                            ReleaseLinkRow(
-                                platform: "GitHub",
-                                repo: "skyone-code/nvidia-macos-driver-LAPQC71",
-                                url: githubReleases
-                            )
-                            ReleaseLinkRow(
-                                platform: "Gitee",
-                                repo: "skyone021396/nvidia-macos-driver-LAPQC71",
-                                url: giteeReleases
-                            )
+                    .padding(16)
+                }
+                .onAppear {
+                    let target = ProcessInfo.processInfo.environment["SKYMS_ENV_SCROLL"] ?? ""
+                    if !target.isEmpty {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
+                            proxy.scrollTo(target, anchor: .top)
                         }
                     }
                 }
-                .padding(16)
-            }
-            .skyMSPageHeader(title: "环境依赖", sub: "运行环境 · SVC / RVC 训练与推理依赖 · 组件发布页", icon: "cpu") {
-                if loading { ProgressView().controlSize(.small) }
-                SkyMSRefreshButton(help: "刷新环境状态") { reload() }
-                    .disabled(loading)
             }
         }
-        .onAppear { reload() }
+        .skyMSPageHeader(title: "环境依赖", sub: "基础运行环境 · So-VITS-SVC / RVC / Tela 推理依赖", icon: "cpu") {
+            if loading { ProgressView().controlSize(.small) }
+            SkyMSRefreshButton(help: "刷新环境状态") { reload() }
+                .disabled(loading)
+        }
+        .sheet(isPresented: $showMirrorSheet) {
+            MirrorSettingsSheet()
+        }
+        .onAppear {
+            if let t = ProcessInfo.processInfo.environment["SKYMS_ENV_TAB"], ["base", "svc", "rvc", "tela"].contains(t) {
+                envTab = t
+            } else if let target = ProcessInfo.processInfo.environment["SKYMS_ENV_SCROLL"], !target.isEmpty {
+                if target.contains("rvc") { envTab = "rvc" }
+                else if target.contains("tela") { envTab = "tela" }
+            }
+            reload()
+        }
     }
 
     private func installRuntime() {
@@ -152,6 +201,10 @@ struct EnvironmentView: View {
         loading = true
         store.loadSvcPretrain()
         store.loadSvcTrainPretrain()
+        store.loadTelaDeps()
+        store.loadRVCAssets()
+        store.loadRVCTrainPretrain(force: true)
+        store.loadTelaAssets()
         DispatchQueue.global().async {
             let next = Self.detect()
             DispatchQueue.main.async {
@@ -255,11 +308,11 @@ struct SVCDependencySections: View {
 
     private var svcTrainPretrainSection: some View {
         let installedCount = store.svcTrainPretrain.filter { ($0["installed"] as? Bool) == true }.count
-        return SectionBox("SVC 训练底模 · 训练依赖（\(installedCount) / \(store.svcTrainPretrain.count)）") {
-            Text("So-VITS 与扩散模型训练用的预训练底模（G_0.pth / D_0.pth / model_0.pt）；安装到 pre_trained_model，缺少时训练无法正常进行。")
+        return SectionBox("So-VITS-SVC 训练底模 · 训练依赖（\(installedCount) / \(store.svcTrainPretrain.count)）") {
+            Text("So-VITS-SVC 与扩散模型训练用的预训练底模（G_0.pth / D_0.pth / model_0.pt）；默认 vec768l12 底模为必装，其余按所选编码器/扩散训练按需下载。")
                 .font(.caption).foregroundColor(.secondary)
             if store.svcTrainPretrainLoading {
-                HStack(spacing: 6) { ProgressView().controlSize(.small); Text("正在检查 SVC 训练底模…").font(.caption).foregroundColor(.secondary) }
+                HStack(spacing: 6) { ProgressView().controlSize(.small); Text("正在检查 So-VITS-SVC 训练底模…").font(.caption).foregroundColor(.secondary) }
                     .padding(.vertical, 4)
             }
             if !store.svcTrainPretrainWarning.isEmpty {
@@ -294,6 +347,7 @@ struct SVCDependencySections: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     HStack(spacing: 6) {
                                         Text(name).font(.callout.weight(.medium)).lineLimit(1)
+                                        if item["required"] as? Bool == true { RequiredBadge() }
                                         Text(cat).font(.caption.weight(.medium))
                                             .padding(.horizontal, 5).padding(.vertical, 1)
                                             .background(Color.teal.opacity(0.18), in: Capsule())
@@ -337,11 +391,25 @@ struct SVCDependencySections: View {
 
     private var svcRuntimePretrainSection: some View {
         let installedCount = store.svcPretrain.filter { ($0["installed"] as? Bool) == true }.count
-        return SectionBox("SVC 运行组件 · 推理依赖（\(installedCount) / \(store.svcPretrain.count)）") {
-            Text("推理运行所需的编码器、F0 预测器与声码器；缺少时歌声转换无法正常运行。已有文件会自动识别。")
+        let requiredItems = store.svcPretrain.filter { ($0["required"] as? Bool) == true }
+        let reqInstalled = requiredItems.filter { ($0["installed"] as? Bool) == true }.count
+        let reqTotal = requiredItems.count
+        return SectionBox("So-VITS-SVC 运行组件 · 推理依赖（必装 \(reqInstalled) / \(reqTotal) · 全部 \(installedCount) / \(store.svcPretrain.count)）") {
+            Text("默认流程只需 ContentVec 编码器与 RMVPE F0 预测器。其余为按需项：模型编码器为 hubertsoft / whisper-ppg 等时下载对应编码器，F0 选择 fcpe 时下载 FCPE，开启 NSF_HIFIGAN 增强时再下载声码器。已有文件会自动识别。")
                 .font(.caption).foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if reqTotal > 0 {
+                HStack(spacing: 8) {
+                    Image(systemName: reqInstalled >= reqTotal ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
+                        .foregroundStyle(reqInstalled >= reqTotal ? .green : .orange)
+                    Text(reqInstalled >= reqTotal ? "So-VITS-SVC 必装运行组件已就绪" : "So-VITS-SVC 必装运行组件缺失 \(reqTotal - reqInstalled) 项，默认流程无法转换")
+                        .font(.caption).foregroundColor(reqInstalled >= reqTotal ? .secondary : .orange)
+                    Spacer(minLength: 0)
+                }
+                .padding(.vertical, 2)
+            }
             if store.svcPretrainLoading {
-                HStack(spacing: 6) { ProgressView().controlSize(.small); Text("正在检查 SVC 运行组件…").font(.caption).foregroundColor(.secondary) }
+                HStack(spacing: 6) { ProgressView().controlSize(.small); Text("正在检查 So-VITS-SVC 运行组件…").font(.caption).foregroundColor(.secondary) }
                     .padding(.vertical, 4)
             }
             if !store.svcPretrainWarning.isEmpty {
@@ -376,12 +444,7 @@ struct SVCDependencySections: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     HStack(spacing: 6) {
                                         Text(name).font(.callout.weight(.medium)).lineLimit(1)
-                                        if item["required"] as? Bool == true {
-                                            Text("必装").font(.caption.weight(.semibold))
-                                                .padding(.horizontal, 5).padding(.vertical, 1)
-                                                .background(Color.orange.opacity(0.22), in: Capsule())
-                                                .foregroundStyle(.orange)
-                                        }
+                                        if item["required"] as? Bool == true { RequiredBadge() }
                                         Text(cat).font(.caption.weight(.medium))
                                             .padding(.horizontal, 5).padding(.vertical, 1)
                                             .background(Color.accentColor.opacity(0.14), in: Capsule())
@@ -440,7 +503,7 @@ struct SVCDependencySections: View {
     }
 
     private func downloadSvcPretrain(_ id: String, name: String) {
-        store.busy = true; store.status = "正在下载 SVC 运行组件 \(name)…"; store.statusIsError = false
+        store.busy = true; store.status = "正在下载 So-VITS-SVC 运行组件 \(name)…"; store.statusIsError = false
         store.downloadName = "pretrain:" + id; store.downloadPct = 0; store.downloadLabel = "准备下载…"
         ModelTool.run("svc_pretrain_download", ["id": id], onProgress: { pct, label in
             store.downloadPct = pct; store.downloadLabel = label
@@ -457,7 +520,7 @@ struct SVCDependencySections: View {
     }
 
     private func downloadSvcTrainPretrain(_ id: String, name: String) {
-        store.busy = true; store.status = "正在下载 SVC 训练底模 \(name)…"; store.statusIsError = false
+        store.busy = true; store.status = "正在下载 So-VITS-SVC 训练底模 \(name)…"; store.statusIsError = false
         store.downloadName = "trainpretrain:" + id; store.downloadPct = 0; store.downloadLabel = "准备下载…"
         ModelTool.run("svc_train_pretrain_download", ["id": id], onProgress: { pct, label in
             store.downloadPct = pct; store.downloadLabel = label
@@ -585,7 +648,10 @@ struct RVCDependencySection: View {
                     let ok = item["installed"] as? Bool ?? false
                     HStack(spacing: 8) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(name).font(.callout.weight(.medium))
+                            HStack(spacing: 6) {
+                                Text(name).font(.callout.weight(.medium))
+                                if item["required"] as? Bool == true { RequiredBadge() }
+                            }
                             Text(desc).font(.caption).foregroundColor(.secondary).lineLimit(1)
                         }.frame(maxWidth: .infinity, alignment: .leading)
                         Text(ok ? "已安装" : "缺失").font(.subheadline).foregroundColor(ok ? .green : .orange)
@@ -609,5 +675,353 @@ struct RVCDependencySection: View {
             }
         }
         .onAppear { if store.rvcAssets.isEmpty && !store.rvcAssetsLoading { store.loadRVCAssets() } }
+    }
+}
+
+
+struct RVCTrainingDependencySection: View {
+    @EnvironmentObject var store: ModelStore
+    private let colStatus: CGFloat = 62
+    private let colSize: CGFloat = 70
+
+    var body: some View {
+        let installed = store.rvcTrainPretrain.filter { ($0["installed"] as? Bool) == true }.count
+        return SectionBox("RVC 训练底模 · 训练依赖（\(installed) / \(store.rvcTrainPretrain.count)）", icon: "brain.head.profile") {
+            Text("RVC 训练的预训练底模（v2 带音高 G/D 权重）与 mute 静音样本不打进 App；首次训练前从云端下载到 ~/SkyMS/resources/models/RVC/pretrain 与 output/conversion/training/rvc/mute。")
+                .font(.caption).foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                Text("训练底模").font(.caption).foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                Text("状态").font(.caption).foregroundColor(.secondary).frame(width: colStatus, alignment: .leading)
+                Text("大小").font(.caption).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
+                Text("操作").font(.caption).foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                Button("重新检查") { store.loadRVCTrainPretrain(force: true) }.disabled(store.rvcTrainPretrainLoading)
+            }.padding(.horizontal, 4)
+            Divider()
+            if store.rvcTrainPretrain.isEmpty {
+                HStack(spacing: 8) {
+                    if store.rvcTrainPretrainLoading { ProgressView().controlSize(.small) }
+                    Text(store.rvcTrainPretrainLoading ? "正在检查 RVC 训练底模…" : "尚未读取 RVC 训练底模清单")
+                        .font(.caption).foregroundColor(.secondary)
+                }
+            }
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(store.rvcTrainPretrain.enumerated()), id: \.offset) { idx, item in
+                    let id = item["id"] as? String ?? ""
+                    let name = item["name"] as? String ?? ""
+                    let desc = item["desc"] as? String ?? ""
+                    let file = item["filename"] as? String ?? ""
+                    let size = (item["size"] as? NSNumber)?.int64Value ?? 0
+                    let ok = item["installed"] as? Bool ?? false
+                    HStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                Text(name).font(.callout.weight(.medium)).lineLimit(1)
+                                if item["required"] as? Bool == true { RequiredBadge() }
+                            }
+                            Text(desc).font(.caption).foregroundColor(.secondary).lineLimit(1)
+                            Text(file).font(.caption2).foregroundColor(.secondary.opacity(0.8)).lineLimit(1).truncationMode(.middle)
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                        Text(ok ? "已安装" : "缺失").font(.subheadline).foregroundColor(ok ? .green : .orange)
+                            .frame(width: colStatus, alignment: .leading)
+                        Text(rvcBytes(size)).font(.subheadline).foregroundColor(.secondary)
+                            .frame(width: colSize, alignment: .leading)
+                        if ok {
+                            Text("已就绪").font(.caption).foregroundColor(.secondary)
+                        } else if store.downloadName == "rvctrain:" + id && store.busy {
+                            HStack(spacing: 6) {
+                                ProgressView(value: min(100, max(0, store.downloadPct)), total: 100).frame(width: 120)
+                                Text(store.downloadLabel.isEmpty ? "下载中…" : store.downloadLabel).font(.caption).foregroundColor(.secondary).lineLimit(1)
+                            }
+                        } else {
+                            Button("从云端下载") { store.downloadRVCTrainPretrain(id) }.disabled(store.busy)
+                        }
+                    }
+                    .padding(.vertical, 6).padding(.horizontal, 4)
+                    if idx < store.rvcTrainPretrain.count - 1 { Divider() }
+                }
+            }
+        }
+        .onAppear { if store.rvcTrainPretrain.isEmpty && !store.rvcTrainPretrainLoading { store.loadRVCTrainPretrain() } }
+    }
+}
+
+
+struct TelaDependencySection: View {
+    @EnvironmentObject var store: ModelStore
+    private let colStatus: CGFloat = 62
+    private let colSize: CGFloat = 74
+
+    var body: some View {
+        let installed = store.telaDeps.filter { ($0["installed"] as? Bool) == true }.count
+        return SectionBox("Tela 运行时 · H3 视频引擎依赖（\(installed) / \(store.telaDeps.count)）", icon: "film") {
+            Text("App 只内置轻量 Tela 桥接脚本；Tela macOS 可执行文件（约 66 MB）与 ffmpeg / ffprobe 不打进 App、不进 DMG，首次使用前在此从云端下载到 ~/SkyMS/resources/runtime/tela。H3 必装模型在下方「H3 视频运行模型」下载；可选量化底座、加速 LoRA/Adapter、RelayVSR / SeedVR2 超分与潜空间二采放大器请到「模型管理 → H3 视频」。")
+                .font(.caption).foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                Text("组件").font(.caption).foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                Text("状态").font(.caption).foregroundColor(.secondary).frame(width: colStatus, alignment: .leading)
+                Text("大小").font(.caption).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
+                Text("操作").font(.caption).foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                Button("导入运行时包…") {
+                    if let p = pickFile(types: ["gz", "tgz"], startDir: ROOT + "/app-src") { store.importTelaRuntime(p) }
+                }.disabled(store.busy)
+                Button("重新检查") { store.loadTelaDeps() }.disabled(store.telaDepsLoading)
+            }.padding(.horizontal, 4)
+            Divider()
+            if store.telaDeps.isEmpty {
+                HStack(spacing: 8) {
+                    if store.telaDepsLoading { ProgressView().controlSize(.small) }
+                    Text(store.telaDepsLoading ? "正在检查 Tela 运行时…" : "尚未读取 Tela 运行时清单")
+                        .font(.caption).foregroundColor(.secondary)
+                }
+            }
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(store.telaDeps.enumerated()), id: \.offset) { idx, item in
+                    let id = item["id"] as? String ?? ""
+                    let name = item["name"] as? String ?? ""
+                    let desc = item["desc"] as? String ?? ""
+                    let size = (item["size"] as? NSNumber)?.int64Value ?? 0
+                    let ok = item["installed"] as? Bool ?? false
+                    let version = item["version"] as? String ?? ""
+                    HStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                Text(name).font(.callout.weight(.medium))
+                                if item["required"] as? Bool == true { RequiredBadge() }
+                            }
+                            Text(desc).font(.caption).foregroundColor(.secondary).lineLimit(1)
+                            if !version.isEmpty {
+                                Text(version).font(.caption2).foregroundColor(.secondary).lineLimit(1)
+                            }
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                        Text(ok ? "已安装" : "缺失").font(.subheadline).foregroundColor(ok ? .green : .orange)
+                            .frame(width: colStatus, alignment: .leading)
+                        Text(rvcBytes(size)).font(.subheadline).foregroundColor(.secondary)
+                            .frame(width: colSize, alignment: .leading)
+                        if ok {
+                            Text("已就绪").font(.caption).foregroundColor(.secondary)
+                        } else if store.downloadName == "teladep:" + id && store.busy {
+                            HStack(spacing: 6) {
+                                ProgressView(value: min(100, max(0, store.downloadPct)), total: 100).frame(width: 120)
+                                Text(store.downloadLabel.isEmpty ? "下载中…" : store.downloadLabel).font(.caption).foregroundColor(.secondary).lineLimit(1)
+                            }
+                        } else {
+                            Button(id == "tela" ? "从云端下载" : "从云端下载") { store.downloadTelaDep(id) }.disabled(store.busy)
+                        }
+                    }
+                    .padding(.vertical, 6).padding(.horizontal, 4)
+                    if idx < store.telaDeps.count - 1 { Divider() }
+                }
+            }
+            if store.downloadName.hasPrefix("teladep:") && store.busy {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text(store.downloadLabel.isEmpty ? "正在下载 Tela 依赖…" : store.downloadLabel).font(.caption).foregroundColor(.secondary)
+                }
+            }
+        }
+        .onAppear { if store.telaDeps.isEmpty && !store.telaDepsLoading { store.loadTelaDeps() } }
+    }
+}
+
+struct TelaModelDependencySection: View {
+    @EnvironmentObject var store: ModelStore
+    private let colStatus: CGFloat = 62
+    private let colSize: CGFloat = 74
+
+    var body: some View {
+        let req = store.telaAssets.filter { ($0["required"] as? Bool) == true }
+        let installed = req.filter { ($0["installed"] as? Bool) == true }.count
+        return SectionBox("H3 视频运行模型 · 必装（\(installed) / \(req.count)）", icon: "film.stack") {
+            Text("H3 视频生成的前置必装权重：FL2VA 主模型、Qwen3-VL 文本编码器、视频 VAE、音频 VAE（INT4 必装合计约 30 GB）。参考生视频/配音用的 Ref2VA 主模型与 ControlNet、LoRA 等在「模型管理 → H3 视频」按需下载。这些模型不打进 App，从云端下载到 ~/SkyMS/resources/models/Tela；缺必装项时无法开始生成。")
+                .font(.caption).foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                Text("必装模型").font(.caption).foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                Text("状态").font(.caption).foregroundColor(.secondary).frame(width: colStatus, alignment: .leading)
+                Text("大小").font(.caption).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
+                Text("操作").font(.caption).foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                Button("重新检查") { store.loadTelaAssets() }.disabled(store.telaAssetsLoading)
+            }.padding(.horizontal, 4)
+            Divider()
+            if req.isEmpty {
+                HStack(spacing: 8) {
+                    if store.telaAssetsLoading { ProgressView().controlSize(.small) }
+                    Text(store.telaAssetsLoading ? "正在检查 H3 必装模型…" : "尚未读取 H3 必装模型清单")
+                        .font(.caption).foregroundColor(.secondary)
+                }
+            }
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(req.enumerated()), id: \.offset) { idx, item in
+                    let id = item["id"] as? String ?? ""
+                    let name = item["name"] as? String ?? ""
+                    let desc = item["desc"] as? String ?? ""
+                    let size = (item["size"] as? NSNumber)?.int64Value ?? 0
+                    let ok = item["installed"] as? Bool ?? false
+                    let partial = item["partial"] as? Int ?? 0
+                    let filesTotal = item["files_total"] as? Int ?? 1
+                    let path = item["path"] as? String ?? ""
+                    HStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                Text(name).font(.callout.weight(.medium))
+                                RequiredBadge()
+                            }
+                            Text(desc).font(.caption).foregroundColor(.secondary).lineLimit(1)
+                            if partial > 0 {
+                                Text("已下载 \(partial) / \(filesTotal) 个文件").font(.caption2).foregroundColor(.orange)
+                            }
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                        Text(ok ? "已安装" : (partial > 0 ? "部分" : "缺失")).font(.subheadline).foregroundColor(ok ? .green : .orange)
+                            .frame(width: colStatus, alignment: .leading)
+                        Text(rvcBytes(size)).font(.subheadline).foregroundColor(.secondary)
+                            .frame(width: colSize, alignment: .leading)
+                        if ok {
+                            Button("访达") {
+                                if FileManager.default.fileExists(atPath: path) {
+                                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+                                }
+                            }.controlSize(.small)
+                        } else if store.downloadName == "telaasset:" + id && store.busy {
+                            HStack(spacing: 6) {
+                                ProgressView(value: min(100, max(0, store.downloadPct)), total: 100).frame(width: 130)
+                                Text(store.downloadLabel.isEmpty ? "下载中…" : store.downloadLabel).font(.caption).foregroundColor(.secondary).lineLimit(1)
+                            }
+                        } else {
+                            Button(partial > 0 ? "继续下载" : "从云端下载") { store.downloadTelaAsset(id) }.disabled(store.busy)
+                        }
+                    }
+                    .padding(.vertical, 6).padding(.horizontal, 4)
+                    if idx < req.count - 1 { Divider() }
+                }
+            }
+            if store.downloadName.hasPrefix("telaasset:") && store.busy {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text(store.downloadLabel.isEmpty ? "正在下载 H3 模型…" : store.downloadLabel).font(.caption).foregroundColor(.secondary)
+                }
+            }
+        }
+        .onAppear { if store.telaAssets.isEmpty && !store.telaAssetsLoading { store.loadTelaAssets() } }
+    }
+}
+
+
+// MARK: - 下载镜像设置
+struct MirrorSettingsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var githubText = ""
+    @State private var hfText = ""
+    @State private var fileText = "{}"
+    @State private var loading = true
+    @State private var saving = false
+    @State private var message = ""
+    @State private var isError = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("下载镜像设置").font(.title3.weight(.bold))
+            Text("每行一个地址。GitHub 代理会拼在 GitHub 原地址前，也可使用包含 {url} 的模板；留空则只尝试官方直链与固定镜像。保存后立即生效。")
+                .font(.caption).foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Text("GitHub 加速代理 / 镜像模板").font(.caption.weight(.semibold))
+            TextEditor(text: $githubText)
+                .font(.system(.caption, design: .monospaced))
+                .frame(height: 84)
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.25)))
+
+            Text("HuggingFace 镜像前缀").font(.caption.weight(.semibold))
+            TextEditor(text: $hfText)
+                .font(.system(.caption, design: .monospaced))
+                .frame(height: 56)
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.25)))
+
+            Text("按文件自定义源（JSON，可留空）").font(.caption.weight(.semibold))
+            Text("键为文件名或原始 URL，值为 URL 数组；这些源会优先尝试。例如 {\"medium.pt\": [\"https://你的镜像/medium.pt\"]}")
+                .font(.caption2).foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            TextEditor(text: $fileText)
+                .font(.system(.caption, design: .monospaced))
+                .frame(height: 88)
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.25)))
+
+            if loading {
+                HStack(spacing: 6) { ProgressView().controlSize(.small); Text("正在读取配置…").font(.caption).foregroundColor(.secondary) }
+            } else if !message.isEmpty {
+                Text(message).font(.caption).foregroundColor(isError ? .orange : .green)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            HStack {
+                Spacer()
+                Button("取消") { dismiss() }
+                Button("保存") { save() }
+                    .disabled(loading || saving)
+            }
+        }
+        .padding(18)
+        .frame(width: 620, height: 520)
+        .onAppear { load() }
+    }
+
+    private func lines(_ text: String) -> [String] {
+        text.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+    }
+
+    private func load() {
+        loading = true
+        ModelTool.run("mirror_config_get", [:]) { obj, err in
+            loading = false
+            guard let cfg = obj?["config"] as? [String: Any] else {
+                message = err.isEmpty ? "读取配置失败" : err
+                isError = true
+                return
+            }
+            githubText = ((cfg["github_proxies"] as? [String]) ?? []).joined(separator: "\n")
+            hfText = ((cfg["hf_mirrors"] as? [String]) ?? []).joined(separator: "\n")
+            if let fm = cfg["file_mirrors"] as? [String: Any],
+               let d = try? JSONSerialization.data(withJSONObject: fm, options: [.prettyPrinted, .sortedKeys]),
+               let str = String(data: d, encoding: .utf8) {
+                fileText = str
+            } else {
+                fileText = "{}"
+            }
+        }
+    }
+
+    private func save() {
+        var fileMirrors: [String: Any] = [:]
+        let raw = fileText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !raw.isEmpty {
+            guard let d = raw.data(using: .utf8),
+                  let obj = try? JSONSerialization.jsonObject(with: d),
+                  let dict = obj as? [String: Any] else {
+                message = "按文件自定义源不是有效的 JSON 对象"
+                isError = true
+                return
+            }
+            fileMirrors = dict
+        }
+        saving = true
+        message = ""
+        ModelTool.run("mirror_config_set", [
+            "github_proxies": lines(githubText),
+            "hf_mirrors": lines(hfText),
+            "file_mirrors": fileMirrors
+        ]) { obj, err in
+            saving = false
+            if let o = obj, err.isEmpty, (o["ok"] as? Bool) == true {
+                message = "已保存，后续下载立即生效"
+                isError = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { dismiss() }
+            } else {
+                message = err.isEmpty ? "保存失败" : err
+                isError = true
+            }
+        }
     }
 }

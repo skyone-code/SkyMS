@@ -11,11 +11,16 @@ final class SVCStore: ObservableObject {
     @Published var workModels: [String] = []
     @Published var devices: [[String: String]] = [["value": "Auto", "label": "自动选择"], ["value": "cpu", "label": "CPU"]]
     @Published var loaded = false
+    @Published var loading = false
+    var infoCache: [String: (encoder: String, speakers: [String], infoMsg: String)] = [:]
 
     func refresh(_ backend: Backend, includeDevices: Bool = false, force: Bool = false, done: (() -> Void)? = nil) {
+        if loading { return }
         if loaded && !force { done?(); return }
+        loading = true
         let payload = bridgeJSON(["name": "list_files", "mode": "both", "devices": includeDevices])
-        backend.run("./svc-macos", [ROOT + "/app-src/svc_bridge.py", "tool", payload]) { _ in
+        let started = backend.run("./svc-macos", [ROOT + "/app-src/svc_bridge.py", "tool", payload]) { _ in
+            self.loading = false
             if let d = backend.lastObj as? [String: Any] {
                 self.models = d["models"] as? [String] ?? []
                 self.configs = d["configs"] as? [String] ?? []
@@ -29,6 +34,7 @@ final class SVCStore: ObservableObject {
             }
             done?()
         }
+        if !started { loading = false }
     }
 }
 
@@ -98,6 +104,8 @@ struct SVCInferView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            ConvertTabBar(tab: $convertTab)
+                .padding(.horizontal, 20).padding(.top, 8)
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     SectionBox("模型与配置") {
@@ -123,7 +131,7 @@ struct SVCInferView: View {
                                 FixedPicker(options: vocoderOpts, selection: $vocoder, width: 260)
                             }
                             CompactRow("目标说话人") {
-                                TextField("xixi", text: $spk).textFieldStyle(.roundedBorder).frame(width: 110)
+                                TextField("xixi", text: $spk).textFieldStyle(.roundedBorder).frame(minWidth: 60, maxWidth: 110)
                                 Button("读取模型信息") { loadInfo() }.disabled(backend.running || model.isEmpty)
                             }
                             CompactRow("模型信息") { Text(infoMsg).foregroundColor(.secondary).lineLimit(1) }
@@ -173,7 +181,7 @@ struct SVCInferView: View {
                             CompactRow("f0 预测器", help: "遇到哑音可更换预测器；crepe 为原 F0 使用均值滤波器") {
                                 FixedPicker(options: f0Options, selection: $f0p, width: 260)
                             }
-                            CompactRow("变调", help: "半音数量，可为正负；升高八度填 12") { TextField("", text: $trans).textFieldStyle(.roundedBorder).frame(width: 260) }
+                            CompactRow("变调", help: "半音数量，可为正负；升高八度填 12") { TextField("", text: $trans).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 260) }
                             CompactRow("输出格式") { FixedPicker(options: [("wav","wav"),("flac","flac"),("mp3","mp3")], selection: $fmt, width: 260) }
                             CompactRow("推理设备", help: "默认自动选择，可选检测到的 CUDA 显卡或 CPU") {
                                 FixedPicker(options: deviceOpts, selection: $device, width: 260)
@@ -185,7 +193,7 @@ struct SVCInferView: View {
                                 .font(.caption).foregroundColor(.secondary)
                             Spacer(minLength: 8)
                             Button("恢复默认参数") { resetDefaults() }
-                                .help("恢复 SVC 推理默认参数并清除记忆")
+                                .help("恢复 So-VITS-SVC 推理默认参数并清除记忆")
                         }
                     }
                     VStack(alignment: .leading, spacing: 0) {
@@ -215,25 +223,25 @@ struct SVCInferView: View {
                             Divider().padding(.vertical, 10)
                             VStack(alignment: .leading, spacing: 10) {
                                 TwoCol {
-                                    CompactRow("F0 过滤阈值", help: "仅 crepe 有效，范围 0-1；降低可减少跑调但增加哑音") { TextField("", text: $crThreshold).textFieldStyle(.roundedBorder).frame(width: 260) }
-                                    CompactRow("浅扩散步数", help: "仅使用扩散模型时有效，1-1000，越大越接近扩散模型结果") { TextField("", text: $kStep).textFieldStyle(.roundedBorder).frame(width: 260) }
-                                    CompactRow("混合比例", help: "聚类/特征检索混合比例 0-1，0 不启用；提升相似度但可能咬字下降") { TextField("", text: $clusterRatio).textFieldStyle(.roundedBorder).frame(width: 260) }
-                                    CompactRow("切片阈值") { TextField("", text: $sliceDb).textFieldStyle(.roundedBorder).frame(width: 260) }
-                                    CompactRow("自动切片（秒）", help: "0 为默认方式；爆显存时可设此处强制切片") { TextField("", text: $clNum).textFieldStyle(.roundedBorder).frame(width: 260) }
-                                    CompactRow("noise_scale", help: "建议不要改动，会影响音质") { TextField("", text: $noiseScale).textFieldStyle(.roundedBorder).frame(width: 260) }
-                                    CompactRow("pad 秒数", help: "首尾补静音避免异响") { TextField("", text: $pad).textFieldStyle(.roundedBorder).frame(width: 260) }
-                                    CompactRow("交叉淡入 lg", help: "自动切片后人声不连贯可调整；影响推理速度，建议默认 1 秒") { TextField("", text: $lg).textFieldStyle(.roundedBorder).frame(width: 260) }
-                                    CompactRow("交叉保留 lgr", help: "舍弃每段头尾的交叉保留比例 0-1") { TextField("", text: $lgr).textFieldStyle(.roundedBorder).frame(width: 260) }
-                                    CompactRow("响度融合 lea", help: "输入源响度包络替换输出响度包络融合比例，越靠近 1 越使用输出包络") { TextField("", text: $lea).textFieldStyle(.roundedBorder).frame(width: 260) }
-                                    CompactRow("增强器音域", help: "NSF-HIFIGAN 增强器自适应更高音域，单位半音，默认 0") { TextField("", text: $eak).textFieldStyle(.roundedBorder).frame(width: 260) }
+                                    CompactRow("F0 过滤阈值", help: "仅 crepe 有效，范围 0-1；降低可减少跑调但增加哑音") { TextField("", text: $crThreshold).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 260) }
+                                    CompactRow("浅扩散步数", help: "仅使用扩散模型时有效，1-1000，越大越接近扩散模型结果") { TextField("", text: $kStep).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 260) }
+                                    CompactRow("混合比例", help: "聚类/特征检索混合比例 0-1，0 不启用；提升相似度但可能咬字下降") { TextField("", text: $clusterRatio).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 260) }
+                                    CompactRow("切片阈值") { TextField("", text: $sliceDb).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 260) }
+                                    CompactRow("自动切片（秒）", help: "0 为默认方式；爆显存时可设此处强制切片") { TextField("", text: $clNum).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 260) }
+                                    CompactRow("noise_scale", help: "建议不要改动，会影响音质") { TextField("", text: $noiseScale).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 260) }
+                                    CompactRow("pad 秒数", help: "首尾补静音避免异响") { TextField("", text: $pad).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 260) }
+                                    CompactRow("交叉淡入 lg", help: "自动切片后人声不连贯可调整；影响推理速度，建议默认 1 秒") { TextField("", text: $lg).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 260) }
+                                    CompactRow("交叉保留 lgr", help: "舍弃每段头尾的交叉保留比例 0-1") { TextField("", text: $lgr).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 260) }
+                                    CompactRow("响度融合 lea", help: "输入源响度包络替换输出响度包络融合比例，越靠近 1 越使用输出包络") { TextField("", text: $lea).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 260) }
+                                    CompactRow("增强器音域", help: "NSF-HIFIGAN 增强器自适应更高音域，单位半音，默认 0") { TextField("", text: $eak).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 260) }
                                     CompactRow("扩散采样器") { FixedPicker(options: ["dpm-solver++","dpm-solver","pndm","ddim","unipc"].map { ($0, $0) }, selection: $diffusionMethod, width: 260) }
-                                    CompactRow("扩散加速倍数", help: "默认 10 倍") { TextField("", text: $diffusionSpeedup).textFieldStyle(.roundedBorder).frame(width: 260) }
+                                    CompactRow("扩散加速倍数", help: "默认 10 倍") { TextField("", text: $diffusionSpeedup).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 260) }
                                 }
                                 Divider()
                                 VStack(alignment: .leading, spacing: 8) {
                                     Toggle("自动 f0 预测", isOn: $autoF0).toggleStyle(.checkbox).help("配合聚类模型效果更好；仅限语音转换，歌声不要勾选（会跑调），且会使变调失效")
                                     Toggle("NSF_HIFIGAN 增强", isOn: $enhance).toggleStyle(.checkbox).help("对训练集少的模型有音质增强，对训练好的模型可能有反效果，默认关闭")
-                                    Toggle("全扩散推理", isOn: $onlyDiff).toggleStyle(.checkbox).help("不使用 So-VITS 模型，仅用扩散模型完整推理，不建议使用")
+                                    Toggle("全扩散推理", isOn: $onlyDiff).toggleStyle(.checkbox).help("不使用 So-VITS-SVC 模型，仅用扩散模型完整推理，不建议使用")
                                     Toggle("二次编码", isOn: $secondEncode).toggleStyle(.checkbox)
                                     Toggle("特征检索", isOn: $featureRetrieval).toggleStyle(.checkbox)
                                     Toggle("动态声线融合（暂未开放）", isOn: $spkMix).toggleStyle(.checkbox).disabled(true)
@@ -248,14 +256,17 @@ struct SVCInferView: View {
                 }
                 .padding(16)
             }
-            .skyMSPageHeader(title: "声音转换", sub: "SVC 歌声转换 · 自动读取 models 与 logs/44k、configs 中的模型和配置", icon: "music.note") {
-                ConvertTabBar(tab: $convertTab)
-                Button("开始转换") { infer() }.buttonStyle(SkyMSPrimaryButtonStyle()).disabled(backend.running || inputs.isEmpty || model.isEmpty)
-                SkyMSRefreshButton(help: "刷新模型与选项") { refreshAndDefaults(force: false) }
-                    .disabled(backend.running)
-            }
             RunProgress().padding(.horizontal, 16)
             CompactLog().padding(.horizontal, 16).padding(.bottom, 12)
+        }
+        .skyMSPageHeader(title: "声音转换", sub: "So-VITS-SVC 歌声转换 · 自动读取 models 与 logs/44k、configs 中的模型和配置", icon: "music.note") {
+            if backend.running {
+                TaskStopButton()
+            } else {
+                Button("开始转换") { infer() }.buttonStyle(SkyMSPrimaryButtonStyle()).disabled(inputs.isEmpty || model.isEmpty)
+            }
+            SkyMSRefreshButton(help: "刷新模型与选项") { refreshAndDefaults(force: true) }
+                .disabled(backend.running)
         }
         .onAppear {
             refreshAndDefaults(force: false)
@@ -274,6 +285,7 @@ struct SVCInferView: View {
         return result.sorted()
     }
     func refreshAndDefaults(force: Bool) {
+        if force { store.infoCache.removeAll() }
         store.refresh(backend, includeDevices: true, force: force) {
             if force || model.isEmpty || !store.models.contains(model) {
                 pickDefaultModel()
@@ -335,8 +347,17 @@ struct SVCInferView: View {
             else if let match = store.diffConfigs.first(where: { ($0 as NSString).lastPathComponent == (base as NSString).lastPathComponent + ".yaml" }) { diffConfig = match }
         }
     }
-    func loadInfo() {
+    func loadInfo(force: Bool = false) {
         if model.isEmpty { infoMsg = "请先选择模型"; modelEncoder = "—"; return }
+        let key = model + "|" + config
+        if !force, let cached = store.infoCache[key] {
+            let enc = cached.encoder
+            modelEncoder = enc.isEmpty ? "—" : enc
+            configEncoder = modelEncoder
+            if let first = cached.speakers.first, !cached.speakers.contains(spk) { spk = first }
+            infoMsg = cached.infoMsg
+            return
+        }
         let payload = bridgeJSON(["name": "pack_info", "model": model, "config": config])
         backend.run("./svc-macos", [ROOT + "/app-src/svc_bridge.py", "tool", payload]) { code in
             if code == 0 {
@@ -345,7 +366,9 @@ struct SVCInferView: View {
                 configEncoder = enc.isEmpty ? "—" : enc; modelEncoder = enc.isEmpty ? "—" : enc
                 let list = sp.components(separatedBy: ",").filter { !$0.isEmpty }
                 if !list.isEmpty, !list.contains(spk) { spk = list[0] }
-                infoMsg = list.isEmpty ? "已读取配置" : "可用说话人：" + list.joined(separator: "、")
+                let msg = list.isEmpty ? "已读取配置" : "可用说话人：" + list.joined(separator: "、")
+                infoMsg = msg
+                store.infoCache[key] = (enc, list, msg)
             } else { infoMsg = "读取失败，请检查模型/配置路径" }
         }
     }
@@ -368,6 +391,7 @@ struct SVCInferView: View {
 struct SVCTrainView: View {
     @Environment(Backend.self) private var backend
     @EnvironmentObject var store: SVCStore
+    @AppStorage("train.tab") var trainTab = "svc"
     @State var encoder = "vec768l12"
     @State var f0p = "rmvpe"
     @State var useDiff = true
@@ -408,6 +432,8 @@ struct SVCTrainView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            TrainTabBar(tab: $trainTab)
+                .padding(.horizontal, 20).padding(.top, 8)
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("数据集目录：~/SkyMS/input/conversion/dataset_raw")
@@ -429,14 +455,14 @@ struct SVCTrainView: View {
                             Text(rawDirs.isEmpty ? "数据集目录：~/SkyMS/input/conversion/dataset_raw" : rawDirs).font(.caption).foregroundColor(.secondary).lineLimit(1)
                         }
                         TwoCol {
-                            CompactRow("训练编码器", help: "训练扩散模型请选 vec768l12 / hubertsoft / whisper-ppg，并确保 So-VITS 与扩散模型编码器一致") {
+                            CompactRow("训练编码器", help: "训练扩散模型请选 vec768l12 / hubertsoft / whisper-ppg，并确保 So-VITS-SVC 与扩散模型编码器一致") {
                                 FixedPicker(options: encoders, selection: $encoder, width: 260)
                             }
                             CompactRow("f0 预测器", help: "crepe 抗噪最强但预处理慢；rmvpe 推荐") {
                                 FixedPicker(options: [("crepe","crepe"),("pm","pm"),("dio","dio"),("harvest","harvest"),("rmvpe","rmvpe"),("fcpe","fcpe")], selection: $f0p, width: 260)
                             }
                             CompactRow("预处理线程数", help: "可大幅加快预处理速度；过大容易爆显存，12G 显存建议设为 2") {
-                                TextField("", text: $numProcesses).textFieldStyle(.roundedBorder).frame(width: 260)
+                                TextField("", text: $numProcesses).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 260)
                             }
                         }
                         VStack(alignment: .leading, spacing: 6) {
@@ -453,13 +479,13 @@ struct SVCTrainView: View {
                             }.buttonStyle(SkyMSPrimaryButtonStyle()).disabled(backend.running)
                         }
                     }
-                    SectionBox("② 训练设置与超参数（So-VITS）") {
+                    SectionBox("② 训练设置与超参数（So-VITS-SVC）") {
                         TwoCol {
-                            CompactRow("评估日志间隔") { TextField("", text: $logInterval).textFieldStyle(.roundedBorder).frame(width: 260) }
-                            CompactRow("验证保存间隔") { TextField("", text: $evalInterval).textFieldStyle(.roundedBorder).frame(width: 260) }
-                            CompactRow("保留最新模型数", help: "超出数量的旧模型会被删除；设置为 0 则永不删除") { TextField("", text: $keepCkpts).textFieldStyle(.roundedBorder).frame(width: 260) }
-                            CompactRow("批量大小 batch", help: "每步取多少条数据；大 batch 有助于训练但显著增加显存占用，6G 显存建议 4") { TextField("", text: $batchSize).textFieldStyle(.roundedBorder).frame(width: 260) }
-                            CompactRow("学习率", help: "一般不用动；batch 较大可适当增大，强烈不建议超过 0.0002（有炸炉风险）") { TextField("", text: $lr).textFieldStyle(.roundedBorder).frame(width: 260) }
+                            CompactRow("评估日志间隔") { TextField("", text: $logInterval).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 260) }
+                            CompactRow("验证保存间隔") { TextField("", text: $evalInterval).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 260) }
+                            CompactRow("保留最新模型数", help: "超出数量的旧模型会被删除；设置为 0 则永不删除") { TextField("", text: $keepCkpts).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 260) }
+                            CompactRow("批量大小 batch", help: "每步取多少条数据；大 batch 有助于训练但显著增加显存占用，6G 显存建议 4") { TextField("", text: $batchSize).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 260) }
+                            CompactRow("学习率", help: "一般不用动；batch 较大可适当增大，强烈不建议超过 0.0002（有炸炉风险）") { TextField("", text: $lr).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 260) }
                             CompactRow("训练数据类型", help: "fp16 可能更快、显存更低，但容易炸炉") {
                                 FixedPicker(options: amps, selection: $amp, width: 260)
                             }
@@ -472,18 +498,18 @@ struct SVCTrainView: View {
                     }
                     SectionBox("② 扩散模型训练设置") {
                         TwoCol {
-                            CompactRow("num_workers", help: "电脑配置较高时可将这里设置为 0 加快训练速度") { TextField("", text: $diffWorkers).textFieldStyle(.roundedBorder).frame(width: 260) }
+                            CompactRow("num_workers", help: "电脑配置较高时可将这里设置为 0 加快训练速度") { TextField("", text: $diffWorkers).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 260) }
                             CompactRow("缓存数据设备", help: "显卡显存充足时选 cuda 以加快训练速度") {
                                 FixedPicker(options: [("cuda","显存 cuda"),("cpu","内存 cpu")], selection: $diffCacheDev, width: 260)
                             }
                             CompactRow("扩散数据类型") {
                                 FixedPicker(options: [("fp32","fp32"),("fp16","fp16")], selection: $diffAmp, width: 260)
                             }
-                            CompactRow("扩散批量大小", help: "根据显存设置；6G 显存可设 48，但不要超过数据集总数量的 1/4") { TextField("", text: $diffBatch).textFieldStyle(.roundedBorder).frame(width: 260) }
-                            CompactRow("扩散学习率") { TextField("", text: $diffLr).textFieldStyle(.roundedBorder).frame(width: 260) }
-                            CompactRow("扩散日志间隔") { TextField("", text: $diffLog).textFieldStyle(.roundedBorder).frame(width: 260) }
-                            CompactRow("扩散验证保存间隔", help: "批量较大时可适当减少，但不建议设置为 1000 以下") { TextField("", text: $diffVal).textFieldStyle(.roundedBorder).frame(width: 260) }
-                            CompactRow("强制保留间隔", help: "只有该步数倍数的模型会被保留，其余删除；设为与验证步数相同则每个模型都保留") { TextField("", text: $diffForceSave).textFieldStyle(.roundedBorder).frame(width: 260) }
+                            CompactRow("扩散批量大小", help: "根据显存设置；6G 显存可设 48，但不要超过数据集总数量的 1/4") { TextField("", text: $diffBatch).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 260) }
+                            CompactRow("扩散学习率") { TextField("", text: $diffLr).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 260) }
+                            CompactRow("扩散日志间隔") { TextField("", text: $diffLog).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 260) }
+                            CompactRow("扩散验证保存间隔", help: "批量较大时可适当减少，但不建议设置为 1000 以下") { TextField("", text: $diffVal).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 260) }
+                            CompactRow("强制保留间隔", help: "只有该步数倍数的模型会被保留，其余删除；设为与验证步数相同则每个模型都保留") { TextField("", text: $diffForceSave).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 260) }
                         }
                         VStack(alignment: .leading, spacing: 6) {
                             Toggle("只训练 100 步深度的浅扩散模型（加快训练并提高质量，代价是无法执行超过 100 步的浅扩散推理）", isOn: $diffKMax).toggleStyle(.checkbox)
@@ -503,7 +529,7 @@ struct SVCTrainView: View {
                             Button("从头开始训练") {
                                 backend.run("./svc-macos", [ROOT + "/app-src/svc_bridge.py", "train_sovits", bridgeJSON(["encoder":encoder,"tiny":tinyEnable,"continue":false])])
                             }.buttonStyle(SkyMSPrimaryButtonStyle()).disabled(backend.running)
-                            Button("继续 So-VITS 训练") {
+                            Button("继续 So-VITS-SVC 训练") {
                                 backend.run("./svc-macos", [ROOT + "/app-src/svc_bridge.py", "train_sovits", bridgeJSON(["encoder":encoder,"tiny":tinyEnable,"continue":true])])
                             }.disabled(backend.running)
                             Button("训练聚类模型") {
@@ -528,18 +554,46 @@ struct SVCTrainView: View {
                 }
                 .padding(16)
             }
-            .skyMSPageHeader(title: "模型训练", sub: "数据集 → 预处理 → 写入配置 → 训练", icon: "brain.head.profile") {
-                SkyMSRefreshButton(help: "刷新模型列表") {
-                    store.refresh(backend, force: true)
-                }
-                .disabled(backend.running)
-            }
             RunProgress().padding(.horizontal, 16)
             CompactLog().padding(.horizontal, 16).padding(.bottom, 12)
+        }
+        .skyMSPageHeader(title: "模型训练", sub: "So-VITS-SVC 与 RVC 的预处理、训练与检索索引", icon: "brain.head.profile") {
+            TaskStopButton()
+            SkyMSRefreshButton(help: "刷新模型列表") {
+                store.refresh(backend, force: true)
+            }
+            .disabled(backend.running)
         }
         .onAppear {
             if !store.loaded { store.refresh(backend) }
             DispatchQueue.main.async { NSApp.keyWindow?.makeFirstResponder(nil) }
+        }
+    }
+}
+
+
+// MARK: - 模型训练分页（So-VITS-SVC / RVC）
+
+struct TrainTabBar: View {
+    @Binding var tab: String
+    var body: some View {
+        SkySegmentedTabs(selection: $tab, items: [
+            SkySegmentedTabItem("svc", "So-VITS-SVC", icon: "music.mic"),
+            SkySegmentedTabItem("rvc", "RVC", icon: "waveform.badge.mic")
+        ], compact: true)
+    }
+}
+
+struct TrainView: View {
+    @AppStorage("train.tab") var tab = "svc"
+    var body: some View {
+        Group {
+            if tab == "rvc" { RVCTrainView() } else { SVCTrainView() }
+        }
+        .onAppear {
+            if let t = ProcessInfo.processInfo.environment["SKYMS_TRAIN_TAB"], ["svc", "rvc"].contains(t) {
+                tab = t
+            }
         }
     }
 }

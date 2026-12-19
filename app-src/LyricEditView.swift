@@ -186,11 +186,11 @@ struct LyricEditView: View {
                                 .font(.caption).foregroundColor(.secondary)
                                 .padding(.bottom, 8)
                             TwoCol {
-                                CompactRow("推理步数") { TextField("16", text: $nfeStep).textFieldStyle(.roundedBorder).frame(width: 180) }
-                                CompactRow("CFG 强度") { TextField("3.0", text: $cfgStrength).textFieldStyle(.roundedBorder).frame(width: 180) }
-                                CompactRow("随机种子") { TextField("留空随机", text: $seed).textFieldStyle(.roundedBorder).frame(width: 180) }
-                                CompactRow("分块秒数") { TextField("16", text: $chunkSeconds).textFieldStyle(.roundedBorder).frame(width: 180) }
-                                CompactRow("人声增益") { TextField("1.0", text: $vocalGain).textFieldStyle(.roundedBorder).frame(width: 180) }
+                                CompactRow("推理步数") { TextField("16", text: $nfeStep).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 180) }
+                                CompactRow("CFG 强度") { TextField("3.0", text: $cfgStrength).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 180) }
+                                CompactRow("随机种子") { TextField("留空随机", text: $seed).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 180) }
+                                CompactRow("分块秒数") { TextField("16", text: $chunkSeconds).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 180) }
+                                CompactRow("人声增益") { TextField("1.0", text: $vocalGain).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 180) }
                             }
                         }
                     }
@@ -219,10 +219,14 @@ struct LyricEditView: View {
             }
             .skyMSPageHeader(title: "歌曲改词", sub: "保留原曲旋律与演唱，只替换歌词重唱", icon: "text.quote") {
                 if let first = outputs.first { OpenPathButton(path: first, title: "打开结果") }
-                Button("开始改词") { runLyricEdit() }
-                    .buttonStyle(SkyMSPrimaryButtonStyle())
-                    .keyboardShortcut(.return)
-                    .disabled(!canRun)
+                if backend.running {
+                    TaskStopButton()
+                } else {
+                    Button("开始改词") { runLyricEdit() }
+                        .buttonStyle(SkyMSPrimaryButtonStyle())
+                        .keyboardShortcut(.return)
+                        .disabled(!canRun)
+                }
             }
             RunProgress().padding(.horizontal, 16)
             CompactLog().padding(.horizontal, 16).padding(.bottom, 12)

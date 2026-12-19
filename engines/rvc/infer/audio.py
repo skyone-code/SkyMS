@@ -1,5 +1,8 @@
 import platform, os
-import ffmpeg
+try:
+    import ffmpeg
+except Exception:
+    ffmpeg = None
 import numpy as np
 import av
 from io import BytesIO
@@ -29,11 +32,50 @@ def wav2(i, o, format):
 
 
 def load_audio(file, sr):
+    """macOS 本地优先用 PyAV / soundfile 解码重采样，不依赖外部 ffmpeg 可执行文件。"""
+    import os as _os
+    file = clean_path(file)
     try:
-        # https://github.com/openai/whisper/blob/main/whisper/audio.py#L26
-        # This launches a subprocess to decode audio while down-mixing and resampling as necessary.
-        # Requires the ffmpeg CLI and `ffmpeg-python` package to be installed.
-        file = clean_path(file)  # 防止小白拷路径头尾带了空格和"和回车
+        import av
+        import numpy as np
+        container = av.open(file)
+        try:
+            if not container.streams.audio:
+                raise RuntimeError("no audio stream")
+            stream = container.streams.audio[0]
+            resampler = av.AudioResampler(format="flt", layout="mono", rate=int(sr))
+            chunks = []
+            for frame in container.decode(stream):
+                for out in resampler.resample(frame):
+                    arr = out.to_ndarray()
+                    chunks.append(np.asarray(arr, dtype=np.float32).reshape(-1))
+            for out in resampler.resample(None):
+                arr = out.to_ndarray()
+                chunks.append(np.asarray(arr, dtype=np.float32).reshape(-1))
+            if chunks:
+                return np.concatenate(chunks).astype(np.float32, copy=False)
+        finally:
+            container.close()
+    except Exception:
+        pass
+    try:
+        import soundfile as sf
+        import numpy as np
+        data, orig_sr = sf.read(file, dtype="float32", always_2d=True)
+        mono = data.mean(axis=1)
+        if int(orig_sr) != int(sr):
+            try:
+                import soxr
+                mono = soxr.resample(mono, int(orig_sr), int(sr), quality="VHQ")
+            except Exception:
+                import librosa
+                mono = librosa.resample(mono, orig_sr=int(orig_sr), target_sr=int(sr))
+        return np.asarray(mono, dtype=np.float32)
+    except Exception:
+        pass
+    if ffmpeg is None:
+        raise RuntimeError(f"Failed to load audio: ffmpeg module unavailable")
+    try:
         out, _ = (
             ffmpeg.input(file, threads=0)
             .output("-", format="f32le", acodec="pcm_f32le", ac=1, ar=sr)
@@ -41,7 +83,6 @@ def load_audio(file, sr):
         )
     except Exception as e:
         raise RuntimeError(f"Failed to load audio: {e}")
-
     return np.frombuffer(out, np.float32).flatten()
 
 

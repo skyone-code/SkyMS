@@ -33,6 +33,9 @@ RVC_WEIGHTS = os.path.join(RVC_ROOT, "weights")
 RVC_INDICES = os.path.join(RVC_ROOT, "indices")
 RVC_PRETRAIN = os.path.join(RVC_ROOT, "pretrain")
 RVC_OUTPUT = os.path.join(WORKSPACE, "output", "conversion", "rvc")
+RVC_TRAIN_ROOT = os.path.join(WORKSPACE, "output", "conversion", "training", "rvc")
+RVC_TRAIN_DATASET = os.path.join(WORKSPACE, "input", "conversion", "dataset_raw_rvc")
+RVC_PRETRAIN_ROOT = RVC_PRETRAIN
 HUBERT_DIR = os.path.join(RVC_PRETRAIN, "hubert_base")
 RMVPE_DIR = os.path.join(RVC_PRETRAIN, "rmvpe")
 RMVPE_FILE = os.path.join(RVC_PRETRAIN, "rmvpe.pt")
@@ -76,7 +79,10 @@ def ensure_workspace_links():
         _safe_link(os.path.join(assets, "rmvpe", "rmvpe.pt"), RMVPE_FILE, False)
     _safe_link(os.path.join(assets, "weights"), RVC_WEIGHTS, True)
     _safe_link(os.path.join(assets, "indices"), RVC_INDICES, True)
-    _safe_link(os.path.join(RVC_DIR, "logs"), RVC_INDICES, True)
+    _safe_link(os.path.join(assets, "pretrained_v2"), os.path.join(RVC_PRETRAIN_ROOT, "pretrained_v2"), True)
+    _safe_link(os.path.join(assets, "pretrained"), os.path.join(RVC_PRETRAIN_ROOT, "pretrained"), True)
+    os.makedirs(RVC_TRAIN_ROOT, exist_ok=True)
+    _safe_link(os.path.join(RVC_DIR, "logs"), RVC_TRAIN_ROOT, True)
 
 
 def emit(event, **kw):
@@ -821,6 +827,295 @@ class RealtimeEngine:
 # 一次性命令
 # ---------------------------------------------------------------------------
 
+# ---------------------------------------------------------------------------
+# 训练（数据切分 / 音高与特征提取 / 训练 / 索引）
+# ---------------------------------------------------------------------------
+
+_TRAIN_AUDIO_EXT = (".wav", ".flac", ".mp3", ".m4a", ".aac", ".ogg", ".opus", ".wma")
+
+def _train_exp_name(raw):
+    name = str(raw or "").strip()
+    if not name:
+        raise RuntimeError("请填写实验名称")
+    if len(name) > 64:
+        raise RuntimeError("实验名称过长（最多 64 个字符）")
+    if name in (".", "..") or "/" in name or "\\" in name or ":" in name:
+        raise RuntimeError("实验名称不能包含路径分隔符或冒号")
+    if name == "mute" or name.startswith("."):
+        raise RuntimeError("实验名称不能使用保留名 mute 或以 . 开头")
+    return name
+
+def _train_exp_dir(exp):
+    d = os.path.join(RVC_TRAIN_ROOT, exp)
+    os.makedirs(d, exist_ok=True)
+    return d
+
+def _train_audio_files(dataset_dir):
+    dataset_dir = os.path.abspath(os.path.expanduser(str(dataset_dir or "").strip()))
+    if not dataset_dir:
+        raise RuntimeError("请填写训练数据集目录")
+    if not os.path.isdir(dataset_dir):
+        raise RuntimeError("数据集目录不存在：" + dataset_dir)
+    files = [n for n in sorted(os.listdir(dataset_dir))
+             if os.path.isfile(os.path.join(dataset_dir, n)) and n.lower().endswith(_TRAIN_AUDIO_EXT)]
+    if not files:
+        raise RuntimeError("数据集目录下没有音频文件；请直接把 wav/flac/mp3 等音频放到该目录（不要嵌套子文件夹）")
+    return dataset_dir, files
+
+def _run_train_subprocess(cmd, title):
+    import subprocess
+    print("[%s] 启动：%s" % (title, " ".join(os.path.basename(str(c)) if i == 0 else str(c) for i, c in enumerate(cmd))), flush=True)
+    env = os.environ.copy()
+    env["PYTHONUNBUFFERED"] = "1"
+    env["PYTHONPATH"] = RVC_DIR + os.pathsep + env.get("PYTHONPATH", "")
+    p = subprocess.Popen(cmd, cwd=RVC_DIR, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                         text=True, bufsize=1, env=env)
+    tail = []
+    try:
+        for line in iter(p.stdout.readline, ""):
+            line = line.rstrip("\r\n")
+            if line:
+                print(line, flush=True)
+                tail.append(line)
+                if len(tail) > 40:
+                    tail.pop(0)
+    finally:
+        try:
+            p.stdout.close()
+        except Exception:
+            pass
+    code = p.wait()
+    if code != 0:
+        raise RuntimeError("%s失败（退出码 %s）：%s" % (title, code, " / ".join(tail[-6:]) if tail else "无输出"))
+
+def _count_dir_files(d, exts):
+    if not os.path.isdir(d):
+        return 0
+    return sum(1 for n in os.listdir(d) if os.path.isfile(os.path.join(d, n)) and n.lower().endswith(exts))
+
+def cmd_train_info(a=None):
+    ensure_workspace_links()
+    exps = []
+    if os.path.isdir(RVC_TRAIN_ROOT):
+        for name in sorted(os.listdir(RVC_TRAIN_ROOT)):
+            d = os.path.join(RVC_TRAIN_ROOT, name)
+            if name == "mute" or name.startswith(".") or not os.path.isdir(d):
+                continue
+            gt = _count_dir_files(os.path.join(d, "0_gt_wavs"), (".wav",))
+            feat768 = _count_dir_files(os.path.join(d, "3_feature768"), (".npy",))
+            feat256 = _count_dir_files(os.path.join(d, "3_feature256"), (".npy",))
+            f0n = _count_dir_files(os.path.join(d, "2a_f0"), (".npy",))
+            step = "empty"
+            if os.path.isfile(os.path.join(d, "config.json")) and os.path.isfile(os.path.join(d, "filelist.txt")):
+                step = "configured"
+            if os.path.isfile(os.path.join(d, "added.index")) or any(x.startswith("added_") and x.endswith(".index") for x in (os.listdir(d) if os.path.isdir(d) else [])):
+                step = "indexed"
+            weight = os.path.join(RVC_WEIGHTS, name + ".pth")
+            exps.append({
+                "name": name, "gt": gt, "feature768": feat768, "feature256": feat256, "f0": f0n,
+                "step": step, "weight": os.path.isfile(weight), "weightPath": weight if os.path.isfile(weight) else "",
+            })
+    _, files = (None, [])
+    try:
+        _, files = _train_audio_files(RVC_TRAIN_DATASET)
+    except Exception:
+        pass
+    mute_ok = os.path.isfile(os.path.join(RVC_TRAIN_ROOT, "mute", "0_gt_wavs", "mute40k.wav"))
+    jprint({
+        "ok": True, "experiments": exps, "datasetDir": RVC_TRAIN_DATASET,
+        "datasetCount": len(files), "trainDir": RVC_TRAIN_ROOT, "muteInstalled": mute_ok,
+    })
+    return 0
+
+def cmd_train_preprocess(a):
+    exp = _train_exp_name(a.get("exp"))
+    dataset_dir, files = _train_audio_files(a.get("datasetDir") or RVC_TRAIN_DATASET)
+    sr = str(a.get("sr") or "40k")
+    if sr not in ("32k", "40k", "48k"):
+        raise RuntimeError("不支持的采样率：" + sr)
+    n_p = max(1, min(8, int(a.get("workers") or 1)))
+    exp_dir = _train_exp_dir(exp)
+    print("[数据预处理] 数据集：%s（%d 个音频）→ 实验：%s | 采样率：%s" % (dataset_dir, len(files), exp, sr), flush=True)
+    print("@@PROGRESS@@|2|数据预处理：切分音频", flush=True)
+    sr_num = int(sr[:-1]) * 1000
+    _run_train_subprocess([sys.executable, "-u", "-m", "train.preprocess", dataset_dir, str(sr_num), str(n_p), exp_dir, "True", "3.7"], "数据预处理")
+    print("@@PROGRESS@@|100|数据预处理完成", flush=True)
+    jprint({"ok": True, "message": "数据预处理完成", "exp": exp, "expDir": exp_dir})
+    return 0
+
+def cmd_train_extract(a):
+    exp = _train_exp_name(a.get("exp"))
+    version = str(a.get("version") or "v2")
+    if version not in ("v1", "v2"):
+        raise RuntimeError("不支持的 RVC 版本：" + version)
+    use_f0 = bool(a.get("f0", True))
+    f0_method = str(a.get("f0Method") or "rmvpe").lower()
+    if f0_method not in ("pm", "rmvpe"):
+        raise RuntimeError("不支持的音高提取算法：" + f0_method)
+    workers = max(1, min(8, int(a.get("workers") or 1)))
+    exp_dir = _train_exp_dir(exp)
+    gt_dir = os.path.join(exp_dir, "0_gt_wavs")
+    if _count_dir_files(gt_dir, (".wav",)) == 0:
+        raise RuntimeError("尚未完成数据预处理：没有找到 0_gt_wavs 音频")
+    print("@@PROGRESS@@|2|" + ("特征提取：音高 F0" if use_f0 else "特征提取：HuBERT"), flush=True)
+    if use_f0:
+        if f0_method == "rmvpe" and a.get("useCuda", True):
+            # 优先 CUDA（sm75 fp16），失败则退回 CPU 模式
+            code = _run_train_subprocess_allow_fail(
+                [sys.executable, "-u", "-m", "train.dataset.extract_f0", "cuda", "1", "0", "0", exp_dir, "True"], "音高 F0 提取（GPU）")
+            if code != 0:
+                print("[音高提取] GPU 模式失败，改用 CPU 模式重试…", flush=True)
+                _run_train_subprocess(
+                    [sys.executable, "-u", "-m", "train.dataset.extract_f0", "cpu", exp_dir, str(workers), f0_method], "音高 F0 提取（CPU）")
+        else:
+            _run_train_subprocess(
+                [sys.executable, "-u", "-m", "train.dataset.extract_f0", "cpu", exp_dir, str(workers), f0_method], "音高 F0 提取（CPU）")
+    print("@@PROGRESS@@|55|特征提取：HuBERT", flush=True)
+    _run_train_subprocess(
+        [sys.executable, "-u", "-m", "train.dataset.extract_hubert_feature", "cpu", "1", "0", exp_dir, version, "True"], "HuBERT 特征提取")
+    print("@@PROGRESS@@|100|音高与特征提取完成", flush=True)
+    jprint({"ok": True, "message": "特征提取完成", "exp": exp})
+    return 0
+
+def _run_train_subprocess_allow_fail(cmd, title):
+    import subprocess
+    print("[%s] 启动…" % title, flush=True)
+    env = os.environ.copy(); env["PYTHONUNBUFFERED"] = "1"
+    env["PYTHONPATH"] = RVC_DIR + os.pathsep + env.get("PYTHONPATH", "")
+    p = subprocess.Popen(cmd, cwd=RVC_DIR, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                         text=True, bufsize=1, env=env)
+    try:
+        for line in iter(p.stdout.readline, ""):
+            line = line.rstrip("\r\n")
+            if line:
+                print(line, flush=True)
+    finally:
+        try: p.stdout.close()
+        except Exception: pass
+    return p.wait()
+
+def _prepare_train_config(exp, exp_dir, sr, version):
+    import json as _json
+    cfg_src = os.path.join(RVC_DIR, "configs", "v1", sr + ".json") if (version == "v1" or sr == "40k") else os.path.join(RVC_DIR, "configs", "v2", sr + ".json")
+    if not os.path.isfile(cfg_src):
+        raise RuntimeError("找不到训练配置模板：" + cfg_src)
+    cfg_dst = os.path.join(exp_dir, "config.json")
+    with open(cfg_src, "r", encoding="utf8") as f:
+        cfg = _json.load(f)
+    cfg["data"]["training_files"] = os.path.join(exp_dir, "filelist.txt")
+    cfg["data"]["validation_files"] = os.path.join(exp_dir, "filelist.txt")
+    with open(cfg_dst, "w", encoding="utf8") as f:
+        _json.dump(cfg, f, ensure_ascii=False, indent=2)
+
+def cmd_train_model(a):
+    exp = _train_exp_name(a.get("exp"))
+    version = str(a.get("version") or "v2")
+    if version not in ("v1", "v2"):
+        raise RuntimeError("不支持的 RVC 版本：" + version)
+    sr = str(a.get("sr") or "40k")
+    if sr not in ("32k", "40k", "48k"):
+        raise RuntimeError("不支持的采样率：" + sr)
+    if version == "v1" and sr == "32k":
+        raise RuntimeError("RVC v1 不支持 32k，请选择 40k 或 48k")
+    use_f0 = bool(a.get("f0", True))
+    batch_size = max(1, min(64, int(a.get("batchSize") or 4)))
+    total_epoch = max(1, min(100000, int(a.get("totalEpoch") or 100)))
+    save_every = max(1, min(total_epoch, int(a.get("saveEvery") or 10)))
+    if_latest = 1 if bool(a.get("latestOnly", False)) else 0
+    cache_gpu = 1 if bool(a.get("cacheGpu", False)) else 0
+    save_every_weights = 1 if bool(a.get("saveEveryWeights", False)) else 0
+    exp_dir = _train_exp_dir(exp)
+    gt_dir = os.path.join(exp_dir, "0_gt_wavs")
+    feature_dir = os.path.join(exp_dir, "3_feature256" if version == "v1" else "3_feature768")
+    f0_dir = os.path.join(exp_dir, "2a_f0")
+    f0nsf_dir = os.path.join(exp_dir, "2b-f0nsf")
+    gt_names = set(os.path.splitext(n)[0] for n in os.listdir(gt_dir) if n.endswith(".wav")) if os.path.isdir(gt_dir) else set()
+    feat_names = set(os.path.splitext(n)[0] for n in os.listdir(feature_dir) if n.endswith(".npy")) if os.path.isdir(feature_dir) else set()
+    names = gt_names & feat_names
+    if use_f0:
+        f0_names = set(n[:-8] for n in os.listdir(f0_dir) if n.endswith(".wav.npy")) if os.path.isdir(f0_dir) else set()
+        nsf_names = set(n[:-8] for n in os.listdir(f0nsf_dir) if n.endswith(".wav.npy")) if os.path.isdir(f0nsf_dir) else set()
+        names &= f0_names & nsf_names
+    names = sorted(names)
+    if not names:
+        raise RuntimeError("没有可用于训练的有效音频，请先完成数据预处理和特征提取")
+    mute_root = os.path.join(RVC_TRAIN_ROOT, "mute")
+    mute_wav = os.path.join(mute_root, "0_gt_wavs", "mute%s.wav" % sr)
+    fea_dim = 256 if version == "v1" else 768
+    mute_feat = os.path.join(mute_root, "3_feature%d" % fea_dim, "mute.npy")
+    need_mute = [mute_wav, mute_feat] + ([os.path.join(mute_root, "2a_f0", "mute.wav.npy"), os.path.join(mute_root, "2b-f0nsf", "mute.wav.npy")] if use_f0 else [])
+    if not all(os.path.isfile(p) for p in need_mute):
+        raise RuntimeError("缺少 RVC 训练静音样本（mute）；请到「环境依赖 → RVC 依赖」下载「RVC 训练静音样本（mute.zip）」")
+    from random import shuffle
+    opt = []
+    if use_f0:
+        for name in names:
+            opt.append("%s/%s.wav|%s/%s.npy|%s/%s.wav.npy|%s/%s.wav.npy|0" % (
+                gt_dir, name, feature_dir, name, f0_dir, name, f0nsf_dir, name))
+        for _ in range(2):
+            opt.append("%s|%s|%s|%s|0" % (mute_wav, mute_feat,
+                       os.path.join(mute_root, "2a_f0", "mute.wav.npy"),
+                       os.path.join(mute_root, "2b-f0nsf", "mute.wav.npy")))
+    else:
+        for name in names:
+            opt.append("%s/%s.wav|%s/%s.npy|0" % (gt_dir, name, feature_dir, name))
+        for _ in range(2):
+            opt.append("%s|%s|0" % (mute_wav, mute_feat))
+    shuffle(opt)
+    with open(os.path.join(exp_dir, "filelist.txt"), "w", encoding="utf8") as f:
+        f.write("\n".join(opt))
+    _prepare_train_config(exp, exp_dir, sr, version)
+    # 预训练底模
+    pre_dir = "pretrained_v2" if version == "v2" else "pretrained"
+    prefix = "f0" if use_f0 else ""
+    pg = os.path.join("assets", pre_dir, "%sG%s.pth" % (prefix, sr))
+    pd = os.path.join("assets", pre_dir, "%sD%s.pth" % (prefix, sr))
+    if os.path.isfile(os.path.join(RVC_DIR, pg)) and os.path.isfile(os.path.join(RVC_DIR, pd)):
+        print("[模型训练] 使用预训练底模：%s / %s" % (pg, pd), flush=True)
+    else:
+        print("[模型训练] 未找到 %s/%s 预训练底模，将从随机权重开始训练（可在环境依赖页下载）" % (prefix + "G" + sr, prefix + "D" + sr), flush=True)
+        pg = pd = ""
+    for k in ("preprocess", "extract_f0"):
+        pass
+    _run_train_subprocess([sys.executable, "-u", "-m", "train.train",
+        "-e", exp, "-sr", sr, "-f0", "1" if use_f0 else "0", "-bs", str(batch_size),
+        "-te", str(total_epoch), "-se", str(save_every), "-l", str(if_latest), "-c", str(cache_gpu),
+        "-sw", str(save_every_weights), "-v", version, "-g", "0",
+        "-pg", pg, "-pd", pd], "模型训练")
+    weight = os.path.join(RVC_WEIGHTS, exp + ".pth")
+    jprint({"ok": True, "message": "模型训练完成", "exp": exp, "weight": weight,
+            "weightExists": os.path.isfile(weight), "samples": len(names)})
+    return 0
+
+def cmd_train_index(a):
+    exp = _train_exp_name(a.get("exp"))
+    version = str(a.get("version") or "v2")
+    if version not in ("v1", "v2"):
+        raise RuntimeError("不支持的 RVC 版本：" + version)
+    exp_dir = _train_exp_dir(exp)
+    feature_dir = os.path.join(exp_dir, "3_feature256" if version == "v1" else "3_feature768")
+    if _count_dir_files(feature_dir, (".npy",)) == 0:
+        raise RuntimeError("尚未完成特征提取，无法训练索引")
+    n_cpu = max(1, min(16, int(a.get("workers") or 4)))
+    _run_train_subprocess([sys.executable, "-u", "-m", "train.train_index", exp, version, RVC_INDICES, str(n_cpu)], "特征检索索引")
+    jprint({"ok": True, "message": "索引训练完成", "exp": exp, "indexDir": RVC_INDICES})
+    return 0
+
+def cmd_train_all(a):
+    exp = _train_exp_name(a.get("exp"))
+    steps = [
+        ("preprocess", lambda: cmd_train_preprocess(a)),
+        ("extract", lambda: cmd_train_extract(a)),
+        ("train", lambda: cmd_train_model(a)),
+        ("index", lambda: cmd_train_index(a)),
+    ]
+    for name, fn in steps:
+        print("@@PROGRESS@@|0|一键训练：" + name, flush=True)
+        fn()
+    jprint({"ok": True, "message": "一键训练完成", "exp": exp})
+    return 0
+
+
 def cmd_list(a=None):
     ensure_workspace_links()
     weights, indices = list_weights_indices()
@@ -1067,6 +1362,18 @@ def main():
             return cmd_infer(a)
         if cmd == "selftest":
             return cmd_selftest(a)
+        if cmd == "train_info":
+            return cmd_train_info(a)
+        if cmd == "train_preprocess":
+            return cmd_train_preprocess(a)
+        if cmd == "train_extract":
+            return cmd_train_extract(a)
+        if cmd == "train_model":
+            return cmd_train_model(a)
+        if cmd == "train_index":
+            return cmd_train_index(a)
+        if cmd == "train_all":
+            return cmd_train_all(a)
         if cmd == "realtime":
             RealtimeWorker().loop()
             return 0

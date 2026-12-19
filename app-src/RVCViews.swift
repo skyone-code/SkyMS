@@ -5,6 +5,21 @@ import UniformTypeIdentifiers
 // MARK: - RVC 进程桥（离线 / 设备 / 参数，统一走 rvc-macos 包装器）
 
 enum RVCBridge {
+    private static let procLock = NSLock()
+    private static var currentProcess: Process?
+
+    static func cancelCurrent() {
+        procLock.lock()
+        let p = currentProcess
+        procLock.unlock()
+        guard let p, p.isRunning else { return }
+        p.terminate()
+        let pid = p.processIdentifier
+        DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
+            if p.isRunning { kill(pid, SIGKILL) }
+        }
+    }
+
     static func run(_ cmd: String, _ payload: [String: Any] = [:], onProgress: ((Double, String) -> Void)? = nil, completion: @escaping ([String: Any]?, String) -> Void) {
         let json = bridgeJSON(payload)
         DispatchQueue.global().async {
@@ -23,6 +38,7 @@ enum RVCBridge {
                 DispatchQueue.main.async { completion(nil, "启动失败：\(error.localizedDescription)") }
                 return
             }
+            procLock.lock(); currentProcess = p; procLock.unlock()
             let fh = pipe.fileHandleForReading
             var obj: [String: Any]? = nil
             var tailText = ""
@@ -57,6 +73,7 @@ enum RVCBridge {
             }
             if !buf.isEmpty { handleLine(buf) }
             p.waitUntilExit()
+            procLock.lock(); if currentProcess === p { currentProcess = nil }; procLock.unlock()
             let err = obj?["error"] as? String
             var msg = err ?? ""
             if msg.isEmpty && p.terminationStatus != 0 {
@@ -149,45 +166,68 @@ final class RVCStore: ObservableObject {
 
 // MARK: - 共用的进度 / 日志面板
 
-struct RVCJobLog: View {
+struct RVCProgressRow: View {
+    var busy: Bool
+    var progress: Double
+    var label: String
+    var body: some View {
+        if busy {
+            HStack(spacing: 10) {
+                ProgressView(value: max(0, min(1, progress))).progressViewStyle(.linear).frame(width: 360)
+                Text("\(Int(max(0, min(1, progress)) * 100))%").font(.caption).monospacedDigit().frame(width: 42, alignment: .trailing)
+                if !label.isEmpty {
+                    Text(label).font(.caption).foregroundColor(.secondary).lineLimit(1)
+                }
+                Spacer()
+            }
+        }
+    }
+}
+
+struct RVCLogPanel: View {
     var lines: [String]
     var busy: Bool = false
-    var progress: Double? = nil
-    var label: String = ""
-
+    var onClear: () -> Void
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if busy || progress != nil {
-                HStack(spacing: 10) {
-                    if let p = progress {
-                        ProgressView(value: max(0, min(1, p))).progressViewStyle(.linear).frame(width: 320)
-                        Text("\(Int(p * 100))%").font(.caption.monospacedDigit()).frame(width: 42, alignment: .trailing)
-                    } else {
-                        ProgressView().controlSize(.small)
-                    }
-                    if !label.isEmpty {
-                        Text(label).font(.caption).foregroundColor(.secondary).lineLimit(1)
-                    }
-                    Spacer(minLength: 0)
-                }
+        VStack(alignment: .leading) {
+            HStack {
+                Text(busy ? "运行中…" : "日志").font(.caption).foregroundColor(.secondary)
+                Spacer()
+                Button("清空") { onClear() }.buttonStyle(.link).font(.caption)
             }
             ScrollView {
-                VStack(alignment: .leading, spacing: 2) {
-                    if lines.isEmpty {
-                        Text("暂无输出").font(.system(size: 11, design: .monospaced)).foregroundColor(.secondary)
-                    }
-                    ForEach(Array(lines.suffix(120).enumerated()), id: \.offset) { _, line in
-                        Text(line)
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundColor(.secondary)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
+                Text(lines.isEmpty ? " " : lines.suffix(240).joined(separator: "\n"))
+                    .font(.system(.subheadline, design: .monospaced))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
             }
-            .frame(height: 92)
-            .padding(8)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.04)))
+            .background(Color(nsColor: .textBackgroundColor))
+            .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.gray.opacity(0.3)))
+        }
+    }
+}
+
+struct RVCCompactLog: View {
+    var lines: [String]
+    var busy: Bool = false
+    var onClear: (() -> Void)? = nil
+    @State var expanded = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button {
+                expanded.toggle()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: expanded ? "chevron.down" : "chevron.right").font(.caption)
+                    Text("运行日志").font(.callout.weight(.medium))
+                    if busy { ProgressView().controlSize(.mini) }
+                    Spacer()
+                    Text(lines.isEmpty ? "暂无输出" : "点击查看").font(.caption2).foregroundColor(.secondary)
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            if expanded {
+                RVCLogPanel(lines: lines, busy: busy, onClear: { onClear?() }).frame(height: 130)
+            }
         }
     }
 }
@@ -205,19 +245,16 @@ struct ConvertView: View {
 struct ConvertTabBar: View {
     @Binding var tab: String
     var body: some View {
-        Picker("", selection: $tab) {
-            Text("SVC").tag("svc")
-            Text("RVC").tag("rvc")
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .frame(width: 140)
+        SkySegmentedTabs(selection: $tab, items: [
+            SkySegmentedTabItem("svc", "So-VITS-SVC", icon: "music.mic"),
+            SkySegmentedTabItem("rvc", "RVC", icon: "waveform.badge.mic")
+        ], compact: true)
     }
 }
 
 struct RVCInferView: View {
     @Environment(AppState.self) private var appState
-    @StateObject var store = RVCStore()
+    @EnvironmentObject var store: RVCStore
     @AppStorage("convert.tab") var convertTab = "rvc"
     @AppStorage("rvc.model") var model = ""
     @AppStorage("rvc.indexSel") var indexSel = "__none__"
@@ -232,6 +269,7 @@ struct RVCInferView: View {
     @State var outputs: [String] = []
     @State var sourceLabel = "单个音频或文件夹"
     @State var busy = false
+    @State var cancelling = false
     @State var progress: Double = 0
     @State var progressLabel = ""
     @State var logLines: [String] = []
@@ -258,6 +296,8 @@ struct RVCInferView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            ConvertTabBar(tab: $convertTab)
+                .padding(.horizontal, 20).padding(.top, 8)
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     if !store.assetsReady && store.loaded {
@@ -290,26 +330,26 @@ struct RVCInferView: View {
                             }
                             CompactRow("变调", help: "半音数量，可为正负；男转女常用 +12，女转男常用 -12") {
                                 HStack(spacing: 8) {
-                                    Slider(value: $pitch, in: -24...24, step: 1).frame(width: 200)
-                                    Text(String(format: "%.0f 半音", pitch)).font(.caption.monospacedDigit()).foregroundColor(.secondary).frame(width: 70, alignment: .leading)
+                                    Slider(value: $pitch, in: -24...24, step: 1).frame(maxWidth: 200)
+                                    Text(String(format: "%.0f 半音", pitch)).font(.caption.monospacedDigit()).foregroundColor(.secondary).frame(width: 58, alignment: .leading)
                                 }
                             }
                             CompactRow("索引混合比例", help: "0–1，越大越贴近索引音色；需选择索引后生效") {
                                 HStack(spacing: 8) {
-                                    Slider(value: $indexRate, in: 0...1, step: 0.05).frame(width: 200).disabled(indexSel == "__none__")
-                                    Text(String(format: "%.2f", indexSel == "__none__" ? 0 : indexRate)).font(.caption.monospacedDigit()).foregroundColor(.secondary).frame(width: 70, alignment: .leading)
+                                    Slider(value: $indexRate, in: 0...1, step: 0.05).frame(maxWidth: 200).disabled(indexSel == "__none__")
+                                    Text(String(format: "%.2f", indexSel == "__none__" ? 0 : indexRate)).font(.caption.monospacedDigit()).foregroundColor(.secondary).frame(width: 58, alignment: .leading)
                                 }
                             }
                             CompactRow("响度包络", help: "rmsMixRate：1 完全使用模型输出响度，0 贴近输入原声") {
                                 HStack(spacing: 8) {
-                                    Slider(value: $rmsMix, in: 0...1, step: 0.05).frame(width: 200)
-                                    Text(String(format: "%.2f", rmsMix)).font(.caption.monospacedDigit()).foregroundColor(.secondary).frame(width: 70, alignment: .leading)
+                                    Slider(value: $rmsMix, in: 0...1, step: 0.05).frame(maxWidth: 200)
+                                    Text(String(format: "%.2f", rmsMix)).font(.caption.monospacedDigit()).foregroundColor(.secondary).frame(width: 58, alignment: .leading)
                                 }
                             }
                             CompactRow("保护清辅音", help: "protect：0–0.5，保护清辅音与呼吸声，减轻电音感") {
                                 HStack(spacing: 8) {
-                                    Slider(value: $protect, in: 0...0.5, step: 0.01).frame(width: 200)
-                                    Text(String(format: "%.2f", protect)).font(.caption.monospacedDigit()).foregroundColor(.secondary).frame(width: 70, alignment: .leading)
+                                    Slider(value: $protect, in: 0...0.5, step: 0.01).frame(maxWidth: 200)
+                                    Text(String(format: "%.2f", protect)).font(.caption.monospacedDigit()).foregroundColor(.secondary).frame(width: 58, alignment: .leading)
                                 }
                             }
                         }
@@ -358,20 +398,28 @@ struct RVCInferView: View {
                             }
                         }
                     }
-                    SectionBox("运行日志", icon: "terminal") {
-                        RVCJobLog(lines: logLines, busy: busy, progress: busy ? progress : nil, label: progressLabel)
-                    }
                 }
                 .padding(16)
             }
-            .skyMSPageHeader(title: "声音转换", sub: "SVC 歌声转换 · RVC 变声转换（离线转换与实时变声共用模型）", icon: "music.note") {
-                ConvertTabBar(tab: $convertTab)
-                Button(busy ? "正在转换…" : "开始转换") { infer() }
+            RVCProgressRow(busy: busy, progress: progress, label: progressLabel)
+                .padding(.horizontal, 16)
+            RVCCompactLog(lines: logLines, busy: busy, onClear: { logLines.removeAll() })
+                .padding(.horizontal, 16).padding(.bottom, 12)
+        }
+        .skyMSPageHeader(title: "声音转换", sub: "So-VITS-SVC 歌声转换 · RVC 变声转换（离线转换与实时变声共用模型）", icon: "music.note") {
+            if busy {
+                Button("停止") {
+                    cancelling = true
+                    progressLabel = "正在停止…"
+                    RVCBridge.cancelCurrent()
+                }.buttonStyle(SkyMSPrimaryButtonStyle())
+            } else {
+                Button("开始转换") { infer() }
                     .buttonStyle(SkyMSPrimaryButtonStyle())
-                    .disabled(busy || inputs.isEmpty || model.isEmpty)
-                SkyMSRefreshButton(help: "刷新 RVC 模型与底模状态") { store.refresh(force: true) }
-                    .disabled(busy || store.loading)
+                    .disabled(inputs.isEmpty || model.isEmpty)
             }
+            SkyMSRefreshButton(help: "刷新 RVC 模型与底模状态") { store.refresh(force: true) }
+                .disabled(busy || store.loading)
         }
         .onAppear {
             store.refresh(force: false) {
@@ -420,6 +468,7 @@ struct RVCInferView: View {
             payload["indexRate"] = indexRate
         }
         busy = true
+        cancelling = false
         progress = 0
         progressLabel = "正在加载 RVC 模型与底模…"
         outputs = []
@@ -430,6 +479,12 @@ struct RVCInferView: View {
             self.logLines.append("\(Int(pct))% \(label)")
         }) { obj, err in
             self.busy = false
+            if self.cancelling {
+                self.cancelling = false
+                self.progressLabel = "已取消"
+                self.logLines.append("已取消转换")
+                return
+            }
             if let o = obj, (o["ok"] as? Bool) == true {
                 self.outputs = (o["outputs"] as? [String]) ?? []
                 self.progress = 1.0
@@ -637,6 +692,9 @@ final class RVCRealtimeController: ObservableObject {
         switch event {
         case "ready":
             workerReady = true
+            if state == "stopped" && (message.isEmpty || message.hasPrefix("正在启动")) {
+                message = "实时引擎就绪"
+            }
             appendLog("实时引擎就绪（pid \(ev["pid"] as? Int ?? 0)）")
         case "status":
             let st = ev["state"] as? String ?? ""
@@ -686,7 +744,7 @@ final class RVCRealtimeController: ObservableObject {
 
 struct RealtimeView: View {
     @Environment(AppState.self) private var appState
-    @StateObject var store = RVCStore()
+    @EnvironmentObject var store: RVCStore
     @StateObject var ctl = RVCRealtimeController()
     @AppStorage("rvc.rt.model") var model = ""
     @AppStorage("rvc.rt.indexSel") var indexSel = "__none__"
@@ -776,7 +834,7 @@ struct RealtimeView: View {
                             }
                         }
                     }
-                    SectionBox("运行状态", icon: "dot.radiowaves.left.and.right") {
+                    SectionBox("运行状态") {
                         TwoCol {
                             CompactRow("当前状态") {
                                 HStack(spacing: 7) {
@@ -841,62 +899,59 @@ struct RealtimeView: View {
                         TwoCol {
                             CompactRow("变调", help: "半音数量；运行中可实时调整") {
                                 HStack(spacing: 8) {
-                                    Slider(value: $pitch, in: -24...24, step: 1).frame(width: 200)
-                                    Text(String(format: "%.0f 半音", pitch)).font(.caption.monospacedDigit()).foregroundColor(.secondary).frame(width: 70, alignment: .leading)
+                                    Slider(value: $pitch, in: -24...24, step: 1).frame(maxWidth: 200)
+                                    Text(String(format: "%.0f 半音", pitch)).font(.caption.monospacedDigit()).foregroundColor(.secondary).frame(width: 58, alignment: .leading)
                                 }
                             }
                             CompactRow("共振峰", help: "formant，运行中可实时调整；正数更偏女声，负数更偏男声") {
                                 HStack(spacing: 8) {
-                                    Slider(value: $formant, in: -2...2, step: 0.05).frame(width: 200)
-                                    Text(String(format: "%.2f", formant)).font(.caption.monospacedDigit()).foregroundColor(.secondary).frame(width: 70, alignment: .leading)
+                                    Slider(value: $formant, in: -2...2, step: 0.05).frame(maxWidth: 200)
+                                    Text(String(format: "%.2f", formant)).font(.caption.monospacedDigit()).foregroundColor(.secondary).frame(width: 58, alignment: .leading)
                                 }
                             }
                             CompactRow("索引混合比例", help: "运行中可实时调整；启动时未加载索引则只能为 0") {
                                 HStack(spacing: 8) {
-                                    Slider(value: $indexRate, in: 0...1, step: 0.05).frame(width: 200).disabled(indexSel == "__none__")
-                                    Text(String(format: "%.2f", indexSel == "__none__" ? 0 : indexRate)).font(.caption.monospacedDigit()).foregroundColor(.secondary).frame(width: 70, alignment: .leading)
+                                    Slider(value: $indexRate, in: 0...1, step: 0.05).frame(maxWidth: 200).disabled(indexSel == "__none__")
+                                    Text(String(format: "%.2f", indexSel == "__none__" ? 0 : indexRate)).font(.caption.monospacedDigit()).foregroundColor(.secondary).frame(width: 58, alignment: .leading)
                                 }
                             }
                             CompactRow("响度包络", help: "0 贴近输入原声响度，1 完全使用模型输出响度") {
                                 HStack(spacing: 8) {
-                                    Slider(value: $rmsMix, in: 0...1, step: 0.05).frame(width: 200)
-                                    Text(String(format: "%.2f", rmsMix)).font(.caption.monospacedDigit()).foregroundColor(.secondary).frame(width: 70, alignment: .leading)
+                                    Slider(value: $rmsMix, in: 0...1, step: 0.05).frame(maxWidth: 200)
+                                    Text(String(format: "%.2f", rmsMix)).font(.caption.monospacedDigit()).foregroundColor(.secondary).frame(width: 58, alignment: .leading)
                                 }
                             }
                             CompactRow("静音门限", help: "dB，低于该值的输入会被静音，用于抑制底噪与回声") {
                                 HStack(spacing: 8) {
-                                    Slider(value: $threshold, in: -60...0, step: 1).frame(width: 200)
-                                    Text(String(format: "%.0f dB", threshold)).font(.caption.monospacedDigit()).foregroundColor(.secondary).frame(width: 70, alignment: .leading)
+                                    Slider(value: $threshold, in: -60...0, step: 1).frame(maxWidth: 200)
+                                    Text(String(format: "%.0f dB", threshold)).font(.caption.monospacedDigit()).foregroundColor(.secondary).frame(width: 58, alignment: .leading)
                                 }
                             }
                         }
                     }
-                    SectionBox("延迟与缓冲", icon: "timer") {
+                    SectionBox("延迟与缓冲") {
                         TwoCol {
                             CompactRow("块大小", help: "越小延迟越低，但推理频率更高、更吃显卡；默认 250 ms") {
                                 HStack(spacing: 8) {
-                                    Slider(value: $blockMs, in: 20...500, step: 10).frame(width: 200).disabled(ctl.active)
-                                    Text(String(format: "%.0f ms", blockMs)).font(.caption.monospacedDigit()).foregroundColor(.secondary).frame(width: 70, alignment: .leading)
+                                    Slider(value: $blockMs, in: 20...500, step: 10).frame(maxWidth: 200).disabled(ctl.active)
+                                    Text(String(format: "%.0f ms", blockMs)).font(.caption.monospacedDigit()).foregroundColor(.secondary).frame(width: 58, alignment: .leading)
                                 }
                             }
                             CompactRow("交叉淡入", help: "SOLA 交叉淡入时长，默认 50 ms；过短可能有接缝感") {
                                 HStack(spacing: 8) {
-                                    Slider(value: $crossfadeMs, in: 10...150, step: 5).frame(width: 200).disabled(ctl.active)
-                                    Text(String(format: "%.0f ms", crossfadeMs)).font(.caption.monospacedDigit()).foregroundColor(.secondary).frame(width: 70, alignment: .leading)
+                                    Slider(value: $crossfadeMs, in: 10...150, step: 5).frame(maxWidth: 200).disabled(ctl.active)
+                                    Text(String(format: "%.0f ms", crossfadeMs)).font(.caption.monospacedDigit()).foregroundColor(.secondary).frame(width: 58, alignment: .leading)
                                 }
                             }
                             CompactRow("上下文缓冲", help: "extra 时间越长音色越稳定，但会增加显存占用；默认 2.5 s") {
                                 HStack(spacing: 8) {
-                                    Slider(value: $extraTime, in: 0.5...3.0, step: 0.1).frame(width: 200).disabled(ctl.active)
-                                    Text(String(format: "%.1f s", extraTime)).font(.caption.monospacedDigit()).foregroundColor(.secondary).frame(width: 70, alignment: .leading)
+                                    Slider(value: $extraTime, in: 0.5...3.0, step: 0.1).frame(maxWidth: 200).disabled(ctl.active)
+                                    Text(String(format: "%.1f s", extraTime)).font(.caption.monospacedDigit()).foregroundColor(.secondary).frame(width: 58, alignment: .leading)
                                 }
                             }
                         }
                         Text("推荐先用默认 250 ms 块 / 50 ms 淡入；若推理耗时接近块长（超过 90%），请调大块长或缩短上下文缓冲。")
                             .font(.caption).foregroundColor(.secondary)
-                    }
-                    SectionBox("运行日志", icon: "terminal") {
-                        RVCJobLog(lines: ctl.logLines)
                     }
                 }
                 .padding(16)
@@ -913,6 +968,8 @@ struct RealtimeView: View {
                     store.refresh(force: true) { store.refreshDevices(force: true) }
                 }
             }
+            RVCCompactLog(lines: ctl.logLines, busy: ctl.active, onClear: { ctl.logLines.removeAll() })
+                .padding(.horizontal, 16).padding(.bottom, 12)
         }
         .onAppear {
             store.refresh(force: false) {

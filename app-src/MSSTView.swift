@@ -96,6 +96,11 @@ struct MSSTView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            SkySegmentedTabs(selection: $engine, items: [
+                SkySegmentedTabItem("msst", "MSST", icon: "waveform"),
+                SkySegmentedTabItem("pymss", "PyMSS", icon: "square.stack.3d.up")
+            ], compact: true)
+            .padding(.horizontal, 20).padding(.top, 8)
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     if engine == "msst" {
@@ -223,19 +228,19 @@ struct MSSTView: View {
                 }
                 .padding(16)
             }
-            .skyMSPageHeader(title: "人声分离", sub: engine == "msst" ? "MSST 四级串联 · 自动衔接下一级输入" : "PyMSS 统一推理 · 复用本地 MSST 权重与配置", icon: "waveform") {
-                Picker("", selection: $engine) {
-                    Text("MSST").tag("msst")
-                    Text("PyMSS").tag("pymss")
-                }.pickerStyle(.segmented).labelsHidden().frame(width: 164)
-                Button("开始分离") { if engine == "msst" { run() } else { runPyMSS() } }
-                    .buttonStyle(SkyMSPrimaryButtonStyle())
-                    .disabled(backend.running || (engine == "msst" ? (input.isEmpty || (vocal.isEmpty && kara.isEmpty && reverb.isEmpty && other.isEmpty)) : (pymssInput.isEmpty || pymssModel.isEmpty)))
-                SkyMSRefreshButton(help: "刷新模型") { store.load(force: true) }
-                    .disabled(backend.running)
-            }
             RunProgress().padding(.horizontal, 16)
             CompactLog().padding(.horizontal, 16).padding(.bottom, 12)
+        }
+        .skyMSPageHeader(title: "人声分离", sub: engine == "msst" ? "MSST 四级串联 · 自动衔接下一级输入" : "PyMSS 统一推理 · 复用本地 MSST 权重与配置", icon: "waveform") {
+            if backend.running {
+                TaskStopButton()
+            } else {
+                Button("开始分离") { if engine == "msst" { run() } else { runPyMSS() } }
+                    .buttonStyle(SkyMSPrimaryButtonStyle())
+                    .disabled(engine == "msst" ? (input.isEmpty || (vocal.isEmpty && kara.isEmpty && reverb.isEmpty && other.isEmpty)) : (pymssInput.isEmpty || pymssModel.isEmpty))
+            }
+            SkyMSRefreshButton(help: "刷新模型") { store.load(force: true) }
+                .disabled(backend.running)
         }
         .onAppear {
             store.load()
@@ -364,9 +369,15 @@ struct ConfigEditorView: View {
     var body: some View {
         VStack(spacing: 10) {
             Text("模型配置编辑器").font(.title3).bold().padding(.top, 12)
-            Picker("", selection: $cat) {
-                ForEach(0..<catTitles.count, id: \.self) { Text(catTitles[$0]).tag($0) }
-            }.pickerStyle(.segmented).padding(.horizontal, 16)
+            SkySegmentedTabs(
+                selection: Binding(get: { String(cat) }, set: { cat = Int($0) ?? 0 }),
+                items: [
+                    SkySegmentedTabItem("0", "人声分离模型", icon: "person.wave.2"),
+                    SkySegmentedTabItem("1", "和声分离模型", icon: "music.quarternote.3"),
+                    SkySegmentedTabItem("2", "混响/和声分离模型", icon: "sparkles"),
+                    SkySegmentedTabItem("3", "其他模型", icon: "ellipsis.circle")
+                ]
+            ).padding(.horizontal, 16)
             HStack(spacing: 10) {
                 Button("添加模型…") { editingName = nil; showEdit = true }
                 Button("编辑选中…") { if let n = selected.first { editingName = n; showEdit = true } }.disabled(selected.count != 1)
@@ -385,6 +396,7 @@ struct ConfigEditorView: View {
             }.padding(.horizontal, 8)
             HStack { Spacer(); Button("完成") { store.save(); dismiss() }.buttonStyle(SkyMSPrimaryButtonStyle()).keyboardShortcut(.defaultAction) }.padding(.horizontal, 16).padding(.bottom, 12)
         }
+        .onChange(of: cat) { _, _ in selected.removeAll() }
         .sheet(isPresented: $showEdit, onDismiss: { store.save() }) {
             ModelEditSheet(store: store, cat: cat, original: editingName).frame(width: 640, height: 440)
         }

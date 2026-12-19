@@ -1,0 +1,38 @@
+[
+  {
+    "id": "storyboard_continue",
+    "name": "分镜续写",
+    "desc": "把上一段画面自然延续到下一个动作节拍（配合右键“续写”）",
+    "prompt": "Continue seamlessly from the final frame of the previous clip. Preserve the same subject identity, clothing, lighting, camera lens and color grade. <Subject 1> completes the previous motion naturally, then slowly turns and takes one step toward the window as soft wind moves the curtain. Subtle ambient room tone, synchronized natural footsteps."
+  },
+  {
+    "id": "character_consistency",
+    "name": "角色一致性",
+    "desc": "使用多参考图锁定角色外貌与服装（配合“参考生视频”）",
+    "prompt": "The person from <Picture 1> appears exactly with the same face, hairstyle, body proportions and outfit. Keep identity strictly consistent across every frame. <Picture 2> provides the outfit and accessory details. Cinematic medium shot, gentle handheld camera, natural skin texture, realistic eye reflections, soft cinematic lighting, shallow depth of field."
+  },
+  {
+    "id": "dialogue_lipsync",
+    "name": "对白口型",
+    "desc": "自然说话、口型同步与情绪语气（可配独立参考音频）",
+    "prompt": "A natural front-facing medium close-up of <Subject 1> speaking directly to the camera in a quiet conversational tone. Accurate lip-sync, natural blinking and small head movements, relaxed facial expression. Warm indoor window light, shallow depth of field, clean audio with subtle room reverb. <d>[Chinese] 把今天的安排慢慢说给我听。</d>"
+  },
+  {
+    "id": "product_commercial",
+    "name": "商品广告",
+    "desc": "产品主视觉 + 旋转运镜 + 质感光影",
+    "prompt": "High-end commercial product shot of <Picture 1> centered on a matte stone pedestal in a softly lit studio. Slow smooth orbit camera movement, controlled specular highlights revealing material texture, subtle floating dust particles, clean background, 85mm macro lens, crisp focus, luxury advertising color grade."
+  },
+  {
+    "id": "depth_control",
+    "name": "深度白模控制",
+    "desc": "先用 Depth-Anything-V2 生成白模，再用 ControlNet 保持构图与动作",
+    "prompt": "Photorealistic cinematic shot following the exact depth structure of the control input. Keep the same composition, subject silhouette, camera angle and spatial depth. <Subject 1> slowly turns toward the camera with natural motion. Soft volumetric light, realistic materials, fine film grain."
+  },
+  {
+    "id": "dubbing_ambience",
+    "name": "环境配音",
+    "desc": "为已有视频重新生成对白与环境音（配合右键“配音”）",
+    "prompt": "Keep the original video completely unchanged. Replace the audio with realistic synchronized sound: the speaker from the video says their line clearly with natural lip-sync timing, accompanied by soft room ambience, distant city traffic and light fabric movement. Balanced stereo mix, clean dialogue, no music."
+  }
+]

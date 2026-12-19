@@ -83,6 +83,12 @@ final class ModelStore: ObservableObject {
     @Published var rvcIndices: [[String: Any]] = []
     @Published var rvcAssets: [[String: Any]] = []
     @Published var rvcAssetsLoading = false
+    @Published var rvcTrainPretrain: [[String: Any]] = []
+    @Published var rvcTrainPretrainLoading = false
+    @Published var telaAssets: [[String: Any]] = []
+    @Published var telaAssetsLoading = false
+    @Published var telaDeps: [[String: Any]] = []
+    @Published var telaDepsLoading = false
     @Published var paths: [String: String] = [:]
     @Published var loaded = false
     @Published var localLoading = false
@@ -111,7 +117,7 @@ final class ModelStore: ObservableObject {
                 self.paths = (o["paths"] as? [String: String]) ?? [:]
                 self.loaded = true
                 if !silent {
-                    self.status = "共 \(self.msst.count) 个 MSST 模型、\(self.pymss.count) 个 PyMSS 目录模型、\(self.svc.count) 个 SVC 模型、\(self.rvcModels.count) 个 RVC 模型、\(self.lyric.count) 个改词模型组件"
+                    self.status = "共 \(self.msst.count) 个 MSST 模型、\(self.pymss.count) 个 PyMSS 目录模型、\(self.svc.count) 个 So-VITS-SVC 模型、\(self.rvcModels.count) 个 RVC 模型、\(self.lyric.count) 个改词模型组件"
                     self.statusIsError = false
                 }
             } else {
@@ -217,6 +223,45 @@ final class ModelStore: ObservableObject {
         }
     }
 
+    func loadRVCTrainPretrain(force: Bool = false) {
+        if rvcTrainPretrainLoading { return }
+        if !force && !rvcTrainPretrain.isEmpty { return }
+        rvcTrainPretrainLoading = true
+        ModelTool.run("rvc_train_pretrain_list", [:]) { obj, err in
+            self.rvcTrainPretrainLoading = false
+            if let o = obj, err.isEmpty {
+                self.rvcTrainPretrain = (o["items"] as? [[String: Any]]) ?? []
+            } else if self.rvcTrainPretrain.isEmpty {
+                self.report("读取 RVC 训练底模清单失败：\(err)", ok: false)
+            }
+        }
+    }
+
+    func downloadRVCTrainPretrain(_ id: String) {
+        if busy { return }
+        busy = true
+        downloadName = "rvctrain:" + id
+        downloadPct = 0
+        downloadLabel = "准备下载…"
+        statusIsError = false
+        status = "正在下载 RVC 训练底模…"
+        ModelTool.run("rvc_train_pretrain_download", ["id": id], onProgress: { pct, label in
+            self.downloadPct = pct
+            self.downloadLabel = label
+        }) { obj, err in
+            self.busy = false
+            self.downloadName = ""
+            self.downloadPct = 0
+            self.downloadLabel = ""
+            if let o = obj, err.isEmpty, (o["ok"] as? Bool) == true {
+                self.report(o["message"] as? String ?? "RVC 训练底模下载完成", ok: true)
+                self.loadRVCTrainPretrain(force: true)
+            } else {
+                self.report("RVC 训练底模下载失败：" + (err.isEmpty ? "未知错误" : err), ok: false)
+            }
+        }
+    }
+
     func importRVCFiles(_ files: [String]) {
         if busy || files.isEmpty { return }
         busy = true
@@ -234,9 +279,111 @@ final class ModelStore: ObservableObject {
         }
     }
 
+    func loadTelaAssets() {
+        if telaAssetsLoading { return }
+        telaAssetsLoading = true
+        ModelTool.run("tela_assets_list", [:]) { obj, err in
+            self.telaAssetsLoading = false
+            if let o = obj, err.isEmpty {
+                self.telaAssets = (o["items"] as? [[String: Any]]) ?? []
+            } else if self.telaAssets.isEmpty {
+                self.report("读取 Tela 模型清单失败：\(err)", ok: false)
+            }
+        }
+    }
+
+    func downloadTelaAsset(_ id: String) {
+        if busy { return }
+        busy = true
+        downloadName = "telaasset:" + id
+        downloadPct = 0
+        downloadLabel = "准备下载…"
+        statusIsError = false
+        status = "正在下载 H3 / Tela 模型…"
+        ModelTool.run("tela_assets_download", ["id": id], onProgress: { pct, label in
+            self.downloadPct = pct
+            self.downloadLabel = label
+        }) { obj, err in
+            self.busy = false
+            self.downloadName = ""
+            self.downloadPct = 0
+            self.downloadLabel = ""
+            if let o = obj, err.isEmpty, (o["ok"] as? Bool) == true {
+                self.report(o["message"] as? String ?? "Tela 模型下载完成", ok: true)
+                self.loadTelaAssets()
+                self.refresh(silent: true)
+            } else {
+                self.report("Tela 模型下载失败：" + (err.isEmpty ? "未知错误" : err), ok: false)
+            }
+        }
+    }
+
+    func loadTelaDeps() {
+        if telaDepsLoading { return }
+        telaDepsLoading = true
+        ModelTool.run("tela_deps_list", [:]) { obj, err in
+            self.telaDepsLoading = false
+            if let o = obj, err.isEmpty {
+                self.telaDeps = (o["items"] as? [[String: Any]]) ?? []
+            } else if self.telaDeps.isEmpty {
+                self.report("读取 Tela 运行时清单失败：\(err)", ok: false)
+            }
+        }
+    }
+
+    func downloadTelaDep(_ id: String) {
+        if busy { return }
+        busy = true
+        downloadName = "teladep:" + id
+        downloadPct = 0
+        downloadLabel = "准备下载…"
+        statusIsError = false
+        status = "正在下载 Tela 运行时依赖…"
+        ModelTool.run("tela_dep_download", ["id": id], onProgress: { pct, label in
+            self.downloadPct = pct
+            self.downloadLabel = label
+        }) { obj, err in
+            self.busy = false
+            self.downloadName = ""
+            self.downloadPct = 0
+            self.downloadLabel = ""
+            if let o = obj, err.isEmpty, (o["ok"] as? Bool) == true {
+                self.report(o["message"] as? String ?? "Tela 依赖安装完成", ok: true)
+                self.loadTelaDeps()
+            } else {
+                self.report("Tela 依赖安装失败：" + (err.isEmpty ? "未知错误" : err), ok: false)
+            }
+        }
+    }
+
+    func importTelaRuntime(_ path: String) {
+        if busy || path.isEmpty { return }
+        busy = true
+        statusIsError = false
+        status = "正在导入 Tela 运行时包…"
+        ModelTool.run("tela_import_runtime", ["path": path]) { obj, err in
+            self.busy = false
+            if let o = obj, err.isEmpty, (o["ok"] as? Bool) == true {
+                self.report(o["message"] as? String ?? "Tela 运行时已导入", ok: true)
+                self.loadTelaDeps()
+            } else {
+                self.report("导入 Tela 运行时失败：" + (err.isEmpty ? "未知错误" : err), ok: false)
+            }
+        }
+    }
+
     func report(_ msg: String, ok: Bool) {
         status = msg
         statusIsError = !ok
+    }
+}
+
+struct RequiredBadge: View {
+    var body: some View {
+        Text("必装").font(.caption.weight(.semibold))
+            .padding(.horizontal, 5).padding(.vertical, 1)
+            .background(Color.orange.opacity(0.22), in: Capsule())
+            .foregroundStyle(.orange)
     }
 }
 
@@ -395,9 +542,10 @@ struct ModelView: View {
     }
     var currentPath: String {
         if tab == "msst" { return store.paths["msst_pretrain"] ?? (ROOT + "/engines/msst/pretrain") }
-        if tab == "pymss" { return store.paths["pymss_models"] ?? "/Users/skyone/SkyMS/resources/models/PyMSS" }
-        if tab == "lyric" { return store.paths["lyric_root"] ?? "/Users/skyone/SkyMS/resources/models/LyricEdit" }
-        if tab == "rvc" { return store.paths["rvc_weights"] ?? "/Users/skyone/SkyMS/resources/models/RVC/weights" }
+        if tab == "pymss" { return store.paths["pymss_models"] ?? (WORKSPACE + "/resources/models/PyMSS") }
+        if tab == "lyric" { return store.paths["lyric_root"] ?? (WORKSPACE + "/resources/models/LyricEdit") }
+        if tab == "rvc" { return store.paths["rvc_weights"] ?? (WORKSPACE + "/resources/models/RVC/weights") }
+        if tab == "tela" { return store.paths["tela_models"] ?? (WORKSPACE + "/resources/models/Tela") }
         return store.paths["svc_models"] ?? (ROOT + "/engines/svc/models")
     }
 
@@ -413,6 +561,16 @@ struct ModelView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            SkySegmentedTabs(selection: $tab, items: [
+                SkySegmentedTabItem("msst", "MSST 模型", icon: "waveform"),
+                SkySegmentedTabItem("pymss", "PyMSS 模型", icon: "square.stack.3d.up"),
+                SkySegmentedTabItem("svc", "So-VITS-SVC 模型", icon: "music.mic"),
+                SkySegmentedTabItem("rvc", "RVC 模型", icon: "waveform.badge.mic"),
+                SkySegmentedTabItem("tela", "H3 视频", icon: "film"),
+                SkySegmentedTabItem("lyric", "改词模型", icon: "text.quote")
+            ])
+            .frame(maxWidth: 780, alignment: .leading)
+            .padding(.horizontal, 20).padding(.top, 8)
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 8) {
@@ -474,26 +632,16 @@ struct ModelView: View {
                         lyricSection
                     } else if tab == "rvc" {
                         rvcSection
+                    } else if tab == "tela" {
+                        telaSection
                     } else {
                         svcSection
+                        ModelOnlineHubView(kind: "svc", externallyBusy: store.busy, onBusyChange: { store.busy = $0 }) { store.refresh(silent: true) }
                         svcHubSection
                     }
                 }
                 .padding(16)
             }
-            .skyMSPageHeader(title: "模型管理", sub: "统一管理各引擎模型：云端下载、导入、导出、删除", icon: "shippingbox") {
-                Picker("", selection: $tab) {
-                    Text("MSST 模型").tag("msst")
-                    Text("PyMSS 模型").tag("pymss")
-                    Text("SVC 模型").tag("svc")
-                    Text("RVC 模型").tag("rvc")
-                    Text("改词模型").tag("lyric")
-                }.pickerStyle(.segmented).labelsHidden().frame(width: 480)
-                if store.busy { ProgressView().controlSize(.small) }
-                SkyMSRefreshButton(help: "刷新本地模型列表") { store.refresh() }
-                    .disabled(store.busy)
-            }
-
             if !store.status.isEmpty {
                 Text(store.status)
                     .font(.caption)
@@ -503,15 +651,25 @@ struct ModelView: View {
                     .padding(.horizontal, 16).padding(.bottom, 10)
             }
         }
+        .skyMSPageHeader(title: "模型管理", sub: "统一管理各引擎模型：云端下载、导入、导出、删除", icon: "shippingbox") {
+            if store.busy { ProgressView().controlSize(.small) }
+            SkyMSRefreshButton(help: "刷新本地模型列表") { store.refresh() }
+                .disabled(store.busy)
+        }
         .onAppear {
+            if let envTab = ProcessInfo.processInfo.environment["SKYMS_MODEL_TAB"], !envTab.isEmpty,
+               ["msst", "pymss", "svc", "rvc", "tela", "lyric"].contains(envTab) {
+                tab = envTab
+            }
             if let req = UserDefaults.standard.string(forKey: "skyMSRequestModelTab"), !req.isEmpty {
                 UserDefaults.standard.removeObject(forKey: "skyMSRequestModelTab")
-                if ["msst", "pymss", "svc", "rvc", "lyric"].contains(req) { tab = req }
+                if ["msst", "pymss", "svc", "rvc", "tela", "lyric"].contains(req) { tab = req }
             }
             if !store.loaded && !store.localLoading { store.refresh() }
             if tab == "msst" && store.remote.isEmpty && !store.remoteLoading { store.loadRemote() }
             if tab == "svc" && store.svcHub.isEmpty { store.loadSvcHub(q: svcHubQuery) }
             if tab == "rvc" && store.rvcAssets.isEmpty { store.loadRVCAssets() }
+            if tab == "tela" && store.telaAssets.isEmpty { store.loadTelaAssets() }
             DispatchQueue.main.async { NSApp.keyWindow?.makeFirstResponder(nil) }
         }
         .onChange(of: tab) { _, _ in
@@ -519,6 +677,7 @@ struct ModelView: View {
             if tab == "msst" && store.remote.isEmpty && !store.remoteLoading { store.loadRemote() }
             if tab == "svc" && store.svcHub.isEmpty { store.loadSvcHub(q: svcHubQuery) }
             if tab == "rvc" && store.rvcAssets.isEmpty { store.loadRVCAssets() }
+            if tab == "tela" && store.telaAssets.isEmpty { store.loadTelaAssets() }
             DispatchQueue.main.async { NSApp.keyWindow?.makeFirstResponder(nil) }
         }
         .sheet(isPresented: $showImport) {
@@ -581,6 +740,7 @@ struct ModelView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 6) {
                                 Text(name).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                                if item["required"] as? Bool == true { RequiredBadge() }
                                 if msstPinnedOrder.contains(name) {
                                     Text("模型1").font(.caption.weight(.semibold))
                                         .padding(.horizontal, 5).padding(.vertical, 1)
@@ -656,7 +816,10 @@ struct ModelView: View {
                         HStack(spacing: 8) {
                             if multiSelect { selBox("remote:" + name) }
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(name).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                                HStack(spacing: 6) {
+                                    Text(name).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                                    if item["required"] as? Bool == true { RequiredBadge() }
+                                }
                                 Text([cat, type].filter { !$0.isEmpty }.joined(separator: " · "))
                                     .font(.caption).foregroundColor(.secondary).lineLimit(1)
                             }.frame(maxWidth: .infinity, alignment: .leading)
@@ -828,7 +991,7 @@ struct ModelView: View {
     }
 
     var svcHubSection: some View {
-        SectionBox("云端模型站 · SVC（魔搭 ModelScope）（\(svcHubFiltered.count) / \(store.svcHub.count)）", icon: "globe") {
+        SectionBox("精选云端模型站 · So-VITS-SVC（XB-SVCB / 魔搭）（\(svcHubFiltered.count) / \(store.svcHub.count)）", icon: "globe") {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField("搜索云端魔搭模型站…", text: $svcHubQuery)
@@ -874,7 +1037,10 @@ struct ModelView: View {
                             HStack(spacing: 8) {
                                 if multiSelect { selBox("hub:" + repo + "::" + name) }
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(name).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                                    HStack(spacing: 6) {
+                                        Text(name).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                                        if item["required"] as? Bool == true { RequiredBadge() }
+                                    }
                                     Text([fw, sr, tags.joined(separator: ","), desc].filter { !$0.isEmpty }.joined(separator: " · "))
                                         .font(.caption).foregroundColor(.secondary).lineLimit(1).truncationMode(.tail)
                                         .help(desc)
@@ -1013,9 +1179,9 @@ struct ModelView: View {
 
     var svcSection: some View {
         let total = store.svc.count + store.diffusions.count + store.svcClusters.count
-        return SectionBox("本地 SVC 模型（\(total)）", icon: "internaldrive") {
+        return SectionBox("本地 So-VITS-SVC 模型（\(total)）", icon: "internaldrive") {
             HStack(alignment: .top, spacing: 12) {
-                Text("推理模型（.pth + .json）、扩散模型（diffusion .pt + .yaml）与聚类/检索模型（.pt / .pkl）都属于 SVC 模型的组成与扩展，统一在这里管理。")
+                Text("推理模型（.pth + .json）、扩散模型（diffusion .pt + .yaml）与聚类/检索模型（.pt / .pkl）都属于 So-VITS-SVC 模型的组成与扩展，统一在这里管理。")
                     .font(.caption).foregroundColor(.secondary)
                 Spacer(minLength: 8)
                 modelDirButton
@@ -1049,7 +1215,10 @@ struct ModelView: View {
                     HStack(spacing: 8) {
                         if multiSelect { selBox("svc:" + name) }
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(name).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                            HStack(spacing: 6) {
+                                Text(name).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                                if item["required"] as? Bool == true { RequiredBadge() }
+                            }
                             Text(cfg.isEmpty ? "缺少同名 .json 配置" : "models/\(name) + models/\(cfg)")
                                 .font(.caption).foregroundColor(.secondary).lineLimit(1)
                         }.frame(maxWidth: .infinity, alignment: .leading)
@@ -1167,66 +1336,131 @@ struct ModelView: View {
         }
     }
 
-    var rvcSection: some View {
-        let assetInstalled = store.rvcAssets.filter { ($0["installed"] as? Bool) == true }.count
+    var telaSection: some View {
+        let optionalAssets = store.telaAssets.filter { ($0["required"] as? Bool) != true }
+        let installed = optionalAssets.filter { ($0["installed"] as? Bool) == true }.count
+        let reqTotal = store.telaAssets.filter { ($0["required"] as? Bool) == true }.count
+        let reqInstalled = store.telaAssets.filter { ($0["required"] as? Bool) == true && ($0["installed"] as? Bool) == true }.count
         return VStack(alignment: .leading, spacing: 10) {
-            SectionBox("RVC 底模 · 云端下载（\(assetInstalled) / \(store.rvcAssets.count)）", icon: "icloud.and.arrow.down") {
+            SectionBox("H3 视频可选模型 · 云端下载（\(installed) / \(optionalAssets.count)）", icon: "icloud.and.arrow.down") {
                 HStack(alignment: .top, spacing: 12) {
-                    Text("RVC 引擎只内置最轻量的推理代码；hubert_base 与 rmvpe 底模不打进 App，首次使用离线转换或实时变声前请在此从云端下载到 ~/SkyMS/resources/models/RVC/pretrain。")
+                    Text("Sky MS 只内置几十 KB 的轻量桥接层；标注「必装」的 H3 运行模型（FL2VA 主模型、Qwen3-VL 文本编码器、视频 VAE、音频 VAE，合计约 30 GB；Ref2VA 主模型按需）已统一移到「环境依赖」页管理（当前已装 \(reqInstalled) / \(reqTotal)）。这里收录小肥猴全量兼容目录的可选模型：多种量化底座、加速/风格 LoRA（Pika / AnyFlow 2.0 / CodecOPSD / pi-H3 DWD / TaoMate）、RelayVSR / SeedVR2 像素超分与 3D-Conv / LMS / TaoMate 潜空间二采放大器；按需下载到 ~/SkyMS/resources/models/Tela。")
                         .font(.caption).foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 8)
-                    Button {
-                        let p = pickFiles(types: ["pth", "index"])
-                        if !p.isEmpty { store.importRVCFiles(p) }
-                    } label: { Label("导入权重 / 索引…", systemImage: "square.and.arrow.down") }
-                        .buttonStyle(SkyMSPrimaryButtonStyle())
-                        .disabled(store.busy)
-                    SkyMSRefreshButton(help: "重新检查 RVC 底模状态") { store.loadRVCAssets() }
-                        .disabled(store.rvcAssetsLoading)
+                    modelDirButton
+                    SkyMSRefreshButton(help: "重新检查 Tela 模型状态") { store.loadTelaAssets() }
+                        .disabled(store.telaAssetsLoading)
                 }
-                if store.rvcAssetsLoading && store.rvcAssets.isEmpty {
-                    HStack(spacing: 6) { ProgressView().controlSize(.small); Text("正在检查 RVC 底模…").font(.caption).foregroundColor(.secondary) }
-                } else if store.rvcAssets.isEmpty {
+                HStack(spacing: 8) {
+                    Image(systemName: reqInstalled >= reqTotal ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
+                        .foregroundStyle(reqInstalled >= reqTotal ? .green : .orange)
+                    Text(reqInstalled >= reqTotal ? "H3 必装模型已全部就绪" : "H3 必装模型 \(reqInstalled) / \(reqTotal) 已安装，缺少时无法生成")
+                        .font(.caption).foregroundColor(reqInstalled >= reqTotal ? .secondary : .orange)
+                    Spacer(minLength: 8)
+                    Button("前往环境依赖下载必装模型") {
+                        UserDefaults.standard.set("tela", forKey: "skyMSRequestEnvSection")
+                        NotificationCenter.default.post(name: .skyMSGoPage, object: 7)
+                    }
+                }
+                .padding(.vertical, 4)
+                Divider()
+                if store.telaAssetsLoading && store.telaAssets.isEmpty {
+                    HStack(spacing: 6) { ProgressView().controlSize(.small); Text("正在检查 Tela 模型…").font(.caption).foregroundColor(.secondary) }
+                } else if store.telaAssets.isEmpty {
                     HStack(spacing: 8) {
-                        Text("读取底模清单失败").font(.caption).foregroundColor(.secondary)
-                        Button("重新检查") { store.loadRVCAssets() }
+                        Text("读取模型清单失败").font(.caption).foregroundColor(.secondary)
+                        Button("重新检查") { store.loadTelaAssets() }
                     }
                 }
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(store.rvcAssets.enumerated()), id: \.offset) { idx, item in
+                    ForEach(Array(optionalAssets.enumerated()), id: \.offset) { idx, item in
                         let id = item["id"] as? String ?? ""
                         let name = item["name"] as? String ?? ""
                         let desc = item["desc"] as? String ?? ""
+                        let cat = item["category_label"] as? String ?? ""
                         let size = (item["size"] as? NSNumber)?.int64Value ?? 0
                         let installed = item["installed"] as? Bool ?? false
+                        let partial = item["partial"] as? Int ?? 0
+                        let filesTotal = item["files_total"] as? Int ?? 1
                         let path = item["path"] as? String ?? ""
-                        HStack(spacing: 8) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(name).font(.callout.weight(.medium))
-                                Text(desc).font(.caption).foregroundColor(.secondary).lineLimit(1)
-                            }.frame(maxWidth: .infinity, alignment: .leading)
-                            Text(installed ? "已安装" : "未安装").font(.subheadline).foregroundColor(installed ? .green : .orange)
-                                .frame(width: colStatus, alignment: .leading)
-                            Text(bytesText(size)).font(.subheadline).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
-                            if installed {
-                                Button("访达") { reveal(path) }
-                                    .font(.subheadline).controlSize(.small)
-                            } else if store.downloadName == "rvcasset:" + id && store.busy {
-                                HStack(spacing: 6) {
-                                    ProgressView(value: min(100, max(0, store.downloadPct)), total: 100).frame(width: 110)
-                                    Text(store.downloadLabel.isEmpty ? "下载中…" : store.downloadLabel).font(.caption).foregroundColor(.secondary).lineLimit(1)
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 8) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack(spacing: 6) {
+                                        Text(name).font(.callout.weight(.medium)).lineLimit(1)
+                                        Text(cat).font(.caption.weight(.medium))
+                                            .padding(.horizontal, 5).padding(.vertical, 1)
+                                            .background(Color.teal.opacity(0.18), in: Capsule())
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Text(desc).font(.caption).foregroundColor(.secondary).lineLimit(2)
+                                    if partial > 0 {
+                                        Text("已下载 \(partial) / \(filesTotal) 个文件，继续下载可断点续传").font(.caption2).foregroundColor(.orange)
+                                    }
+                                }.frame(maxWidth: .infinity, alignment: .leading)
+                                Text(installed ? "已安装" : (partial > 0 ? "部分" : "未安装"))
+                                    .font(.subheadline).foregroundColor(installed ? .green : .orange)
+                                    .frame(width: 56, alignment: .leading)
+                                Text(bytesText(size)).font(.subheadline).foregroundColor(.secondary)
+                                    .frame(width: 74, alignment: .leading)
+                                if installed {
+                                    Button("访达") { reveal(path) }
+                                        .font(.subheadline).controlSize(.small)
+                                } else if store.downloadName == "telaasset:" + id && store.busy {
+                                    HStack(spacing: 6) {
+                                        ProgressView(value: min(100, max(0, store.downloadPct)), total: 100).frame(width: 110)
+                                        Text(store.downloadLabel.isEmpty ? "下载中…" : store.downloadLabel).font(.caption).foregroundColor(.secondary).lineLimit(1)
+                                    }
+                                } else {
+                                    Button(partial > 0 ? "继续下载" : "从云端下载") { store.downloadTelaAsset(id) }
+                                        .font(.subheadline).controlSize(.small)
+                                        .disabled(store.busy)
                                 }
-                            } else {
-                                Button("从云端下载") { store.downloadRVCAsset(id) }
-                                    .font(.subheadline).controlSize(.small)
-                                    .disabled(store.busy)
                             }
                         }
                         .padding(.vertical, 6).padding(.horizontal, 4)
-                        if idx < store.rvcAssets.count - 1 { Divider() }
+                        if idx < optionalAssets.count - 1 { Divider() }
                     }
                 }
             }
+            SectionBox("说明", icon: "info.circle") {
+                Text("App / DMG 中不含 Tela 可执行文件（约 66 MB）、ffmpeg/ffprobe 与任何 H3 权重。首次使用请先到「环境依赖」页安装 Tela 运行时、ffmpeg/ffprobe 与 H3 必装模型；本页下载可选量化底座、LoRA/Adapter、RelayVSR / SeedVR2 超分与潜空间放大模型，随后在 H3 视频页按需启用。")
+                    .font(.caption).foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 8) {
+                    Button("前往环境依赖") {
+                        UserDefaults.standard.set("tela", forKey: "skyMSRequestEnvSection")
+                        NotificationCenter.default.post(name: .skyMSGoPage, object: 7)
+                    }
+                    Button("前往 H3 视频页") {
+                        NotificationCenter.default.post(name: .skyMSGoPage, object: 10)
+                    }
+                }
+                .buttonStyle(SkyMSPrimaryButtonStyle())
+            }
+        }
+    }
+
+    var rvcSection: some View {
+        let assetInstalled = store.rvcAssets.filter { ($0["installed"] as? Bool) == true }.count
+        let assetTotal = store.rvcAssets.count
+        return VStack(alignment: .leading, spacing: 10) {
+            SectionBox("RVC 服务状态", icon: "waveform.badge.mic") {
+                HStack(spacing: 8) {
+                    Image(systemName: assetInstalled >= assetTotal && assetTotal > 0 ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
+                        .foregroundStyle(assetInstalled >= assetTotal && assetTotal > 0 ? .green : .orange)
+                    Text("RVC 必装底模（hubert_base、rmvpe）已移至「环境依赖」页统一管理，当前已安装 \(assetInstalled) / \(assetTotal)。缺少底模时无法进行离线转换或实时变声。")
+                        .font(.caption).foregroundColor(assetInstalled >= assetTotal && assetTotal > 0 ? .secondary : .orange)
+                    Spacer(minLength: 8)
+                    Button("前往环境依赖下载底模") {
+                        UserDefaults.standard.set("rvc", forKey: "skyMSRequestEnvSection")
+                        NotificationCenter.default.post(name: .skyMSGoPage, object: 7)
+                    }
+                }
+            }
+
+            ModelOnlineHubView(kind: "rvc", externallyBusy: store.busy, onBusyChange: { store.busy = $0 }) { store.refresh(silent: true) }
 
             SectionBox("本地 RVC 模型（\(store.rvcModels.count)）", icon: "internaldrive") {
                 HStack(alignment: .top, spacing: 12) {
@@ -1682,7 +1916,7 @@ struct ModelView: View {
     }
 
     func downloadSvcHub(_ repoId: String, name: String) {
-        store.busy = true; store.status = "正在下载 SVC 模型 \(name)…"; store.statusIsError = false
+        store.busy = true; store.status = "正在下载 So-VITS-SVC 模型 \(name)…"; store.statusIsError = false
         store.downloadName = "svc:" + repoId; store.downloadPct = 0; store.downloadLabel = "准备下载…"
         ModelTool.run("svc_hub_download", ["repo_id": repoId], onProgress: { pct, label in
             store.downloadPct = pct; store.downloadLabel = label
@@ -1700,7 +1934,7 @@ struct ModelView: View {
     }
 
     func downloadSvcPretrain(_ id: String, name: String) {
-        store.busy = true; store.status = "正在下载 SVC 底模 \(name)…"; store.statusIsError = false
+        store.busy = true; store.status = "正在下载 So-VITS-SVC 底模 \(name)…"; store.statusIsError = false
         store.downloadName = "pretrain:" + id; store.downloadPct = 0; store.downloadLabel = "准备下载…"
         ModelTool.run("svc_pretrain_download", ["id": id], onProgress: { pct, label in
             store.downloadPct = pct; store.downloadLabel = label
@@ -1717,7 +1951,7 @@ struct ModelView: View {
     }
 
     func downloadSvcTrainPretrain(_ id: String, name: String) {
-        store.busy = true; store.status = "正在下载 SVC 训练底模 \(name)…"; store.statusIsError = false
+        store.busy = true; store.status = "正在下载 So-VITS-SVC 训练底模 \(name)…"; store.statusIsError = false
         store.downloadName = "trainpretrain:" + id; store.downloadPct = 0; store.downloadLabel = "准备下载…"
         ModelTool.run("svc_train_pretrain_download", ["id": id], onProgress: { pct, label in
             store.downloadPct = pct; store.downloadLabel = label
@@ -1781,7 +2015,7 @@ struct ModelImportSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(engine == "msst" ? "导入 MSST 模型" : (engine == "lyric" ? "导入改词模型" : "导入 SVC 模型")).font(.title3.weight(.bold))
+            Text(engine == "msst" ? "导入 MSST 模型" : (engine == "lyric" ? "导入改词模型" : "导入 So-VITS-SVC 模型")).font(.title3.weight(.bold))
             Text(engine == "msst" ? "权重会复制到 engines/msst/pretrain，并自动写入模型配置。" : (engine == "lyric" ? "模型包会解压到用户模型目录 ~/SkyMS/resources/models/LyricEdit，不写入 App。" : "权重和同名 JSON 会复制到 engines/svc/models；扩散模型为可选项。"))
                 .font(.caption).foregroundColor(.secondary)
 
@@ -1803,7 +2037,7 @@ struct ModelImportSheet: View {
             } else {
             HStack(spacing: 8) {
                 Button("选择模型包（.zip）一键导入…") { importZip() }.disabled(busy)
-                Text("自动识别 MSST / SVC / 扩散模型并导入全部文件").font(.caption).foregroundColor(.secondary)
+                Text("自动识别 MSST / So-VITS-SVC / 扩散模型并导入全部文件").font(.caption).foregroundColor(.secondary)
             }
             Divider()
             Text("或手动选择文件导入").font(.caption).foregroundColor(.secondary)
