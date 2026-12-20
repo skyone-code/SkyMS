@@ -286,8 +286,8 @@ def _cfg_obj(torch):
         pass
     c = Cfg()
     c.device = torch.device("cuda:0") if torch.cuda.is_available() else torch.device("cpu")
-    c.dtype = torch.float32
-    c.is_half = False
+    c.is_half = c.device.type == "cuda"
+    c.dtype = torch.float16 if c.is_half else torch.float32
     c.cuda_graph = True
     # 官方 fp32（5G 显存）配置档
     c.x_pad, c.x_query, c.x_center, c.x_max = 1, 6, 38, 41
@@ -343,14 +343,15 @@ def cmd_infer(a):
             ("v2", 0): SynthesizerTrnMs768NSFsid_nono,
         }
         net_g = classes.get((version, if_f0), SynthesizerTrnMs256NSFsid)(
-            *cpt["config"], is_half=False
+            *cpt["config"], is_half=cfg.is_half
         )
         del net_g.enc_q
         net_g.load_state_dict(cpt["weight"], strict=False)
-        net_g = net_g.eval().float().to(cfg.device)
+        net_g = net_g.eval().to(cfg.device)
+        net_g = net_g.half() if cfg.is_half else net_g.float()
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
-        hubert = load_hubert_model(cfg.device, False)
+        hubert = load_hubert_model(cfg.device, cfg.is_half)
         pipeline = Pipeline(tgt_sr, cfg)
     except Exception:
         raise RuntimeError("模型加载失败：\n" + traceback.format_exc())

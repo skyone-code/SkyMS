@@ -10,7 +10,24 @@ from torch.cuda.amp import GradScaler, autocast
 from torch.nn import functional as F
 from torch.nn.parallel import DistributedDataParallel as DDP
 from torch.utils.data import DataLoader
-from torch.utils.tensorboard import SummaryWriter
+try:
+    from torch.utils.tensorboard import SummaryWriter
+except Exception:
+    class SummaryWriter:
+        def __init__(self, *args, **kwargs):
+            pass
+        def add_scalar(self, *args, **kwargs):
+            pass
+        def add_histogram(self, *args, **kwargs):
+            pass
+        def add_image(self, *args, **kwargs):
+            pass
+        def add_audio(self, *args, **kwargs):
+            pass
+        def flush(self):
+            pass
+        def close(self):
+            pass
 
 import modules.commons as commons
 import utils
@@ -33,18 +50,30 @@ start_time = time.time()
 
 
 def main():
-    """Assume Single Node Multi GPUs Training Only"""
+    """Single-GPU or DDP multi-GPU training."""
     assert torch.cuda.is_available(), "CPU training is not allowed."
     hps = utils.get_hparams()
 
     n_gpus = torch.cuda.device_count()
+    if not dist.is_available() or n_gpus <= 1:
+        run(0, 1, hps, use_ddp=False)
+        return
     os.environ['MASTER_ADDR'] = 'localhost'
     os.environ['MASTER_PORT'] = hps.train.port
 
-    mp.spawn(run, nprocs=n_gpus, args=(n_gpus, hps,))
+    mp.spawn(run, nprocs=n_gpus, args=(n_gpus, hps, True))
 
 
-def run(rank, n_gpus, hps):
+class LocalDDP(torch.nn.Module):
+    def __init__(self, module):
+        super().__init__()
+        self.module = module
+
+    def forward(self, *args, **kwargs):
+        return self.module(*args, **kwargs)
+
+
+def run(rank, n_gpus, hps, use_ddp=True):
     global global_step
     if rank == 0:
         logger = utils.get_logger(hps.model_dir)
@@ -53,8 +82,9 @@ def run(rank, n_gpus, hps):
         writer = SummaryWriter(log_dir=hps.model_dir)
         writer_eval = SummaryWriter(log_dir=os.path.join(hps.model_dir, "eval"))
     
-    # for pytorch on win, backend use gloo    
-    dist.init_process_group(backend=  'gloo' if os.name == 'nt' else 'nccl', init_method='env://', world_size=n_gpus, rank=rank)
+    if use_ddp:
+        # for pytorch on win, backend use gloo
+        dist.init_process_group(backend='gloo' if os.name == 'nt' else 'nccl', init_method='env://', world_size=n_gpus, rank=rank)
     torch.manual_seed(hps.train.seed)
     torch.cuda.set_device(rank)
     collate_fn = TextAudioCollate()
@@ -86,8 +116,12 @@ def run(rank, n_gpus, hps):
         hps.train.learning_rate,
         betas=hps.train.betas,
         eps=hps.train.eps)
-    net_g = DDP(net_g, device_ids=[rank])  # , find_unused_parameters=True)
-    net_d = DDP(net_d, device_ids=[rank])
+    if use_ddp:
+        net_g = DDP(net_g, device_ids=[rank])  # , find_unused_parameters=True)
+        net_d = DDP(net_d, device_ids=[rank])
+    else:
+        net_g = LocalDDP(net_g)
+        net_d = LocalDDP(net_d)
 
     skip_optimizer = False
     try:
@@ -170,7 +204,7 @@ def train_and_evaluate(rank, epoch, hps, nets, optims, schedulers, scaler, loade
 
             y_mel = commons.slice_segments(mel, ids_slice, hps.train.segment_size // hps.data.hop_length)
             y_hat_mel = mel_spectrogram_torch(
-                y_hat.squeeze(1),
+                y_hat.squeeze(1).float(),
                 hps.data.filter_length,
                 hps.data.n_mel_channels,
                 hps.data.sampling_rate,

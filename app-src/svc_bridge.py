@@ -16,9 +16,11 @@ def ensure_workspace_links():
         "filelists": os.path.join(ws, "output", "conversion", "training", "filelists"),
         "raw": os.path.join(ws, "input", "conversion", "raw"),
         "results": os.path.join(ws, "output", "conversion", "_infer_stage"),
+        "models": os.path.join(ws, "resources", "models", "SVC", "models"),
+        "pretrain": os.path.join(ws, "resources", "models", "SVC", "pretrain"),
     }
     for name, target in targets.items():
-        os.makedirs(target if name in ("dataset_raw", "raw", "results") else os.path.dirname(target), exist_ok=True)
+        os.makedirs(target if name in ("dataset_raw", "raw", "results", "models", "pretrain") else os.path.dirname(target), exist_ok=True)
         link = os.path.join(SVC, name)
         if os.path.islink(link):
             if os.path.realpath(link) != os.path.realpath(target):

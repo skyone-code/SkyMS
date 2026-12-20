@@ -210,11 +210,11 @@ class Svc(object):
             self.hps_ms.train.segment_size // self.hps_ms.data.hop_length,
             **self.hps_ms.model)
         _ = utils.load_checkpoint(self.net_g_path, self.net_g_ms, None)
-        self.dtype = list(self.net_g_ms.parameters())[0].dtype
-        if "half" in self.net_g_path and torch.cuda.is_available():
+        if torch.cuda.is_available():
             _ = self.net_g_ms.half().eval().to(self.dev)
         else:
             _ = self.net_g_ms.eval().to(self.dev)
+        self.dtype = list(self.net_g_ms.parameters())[0].dtype
         if spk_mix_enable:
             self.net_g_ms.EnableCharacterMix(len(self.spk2id), self.dev)
 
@@ -311,6 +311,8 @@ class Svc(object):
             vol = None
             if not self.only_diffusion:
                 vol = self.volume_extractor.extract(torch.FloatTensor(wav).to(self.dev)[None,:])[None,:].to(self.dev) if self.vol_embedding else None
+                if vol is not None:
+                    vol = vol.to(self.dtype)
                 audio,f0 = self.net_g_ms.infer(c, f0=f0, g=sid, uv=uv, predict_f0=auto_predict_f0, noice_scale=noice_scale,vol=vol)
                 audio = audio[0,0].data.float()
                 audio_mel = self.vocoder.extract(audio[None,:],self.target_sample) if self.shallow_diffusion else None
@@ -321,6 +323,8 @@ class Svc(object):
                 c = c.to(torch.float32)
                 f0 = f0.to(torch.float32)
                 uv = uv.to(torch.float32)
+                if vol is not None:
+                    vol = vol.to(torch.float32)
             if self.only_diffusion or self.shallow_diffusion:
                 vol = self.volume_extractor.extract(audio[None,:])[None,:,None].to(self.dev) if vol is None else vol[:,:,None]
                 if self.shallow_diffusion and second_encoding:
