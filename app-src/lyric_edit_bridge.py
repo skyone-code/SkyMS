@@ -126,15 +126,7 @@ def find_chunk_bounds(wav_mono, sr, chunk_sec, min_chunk_sec=5.0):
 
 def separate_vocals(input_path, workdir):
     import torch
-    import torch.distributed as dist
     import torchaudio
-    # macOS custom PyTorch build has USE_DISTRIBUTED=0; inference only needs these harmless defaults.
-    if not hasattr(dist, "is_initialized"):
-        dist.is_initialized = lambda: False
-    if not hasattr(dist, "get_world_size"):
-        dist.get_world_size = lambda: 1
-    if not hasattr(dist, "get_rank"):
-        dist.get_rank = lambda: 0
     from src.third_party.MusicSourceSeparationTraining.inference_api import Separator
 
     cfg = os.path.join(MODEL_DIR, "ckpts", "config_vocals_mel_band_roformer_kj.yaml")

@@ -6,8 +6,9 @@ import os
 
 import torch
 
+# CUDA 用户态根目录（libfastscan_nvk.dylib 与 sm_75 cubin 随 userland 安装）
 _RT = os.environ.get("NVK_RUNTIME_DIR") or os.path.expanduser(
-    "/Library/SkyOneCode/pytorch-sm75")
+    "/Library/SkyOneCode/cuda-sm75")
 _LIB_PATH = os.environ.get("NVK_FASTSCAN_LIB") or os.path.join(_RT, "lib", "libfastscan_nvk.dylib")
 _CUBIN_PATH = os.environ.get("NVK_FASTSCAN_CUBIN") or os.path.join(
     _RT, "share", "nvk-cuda", "kernels", "macuda", "cumsum_dim1.sm_75.cubin")

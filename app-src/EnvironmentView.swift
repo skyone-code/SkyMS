@@ -11,6 +11,7 @@ struct EnvironmentSnapshot {
 
     var torchReady = false
     var torchVersion = ""
+    var torchDir = ""
 
     var runtimeReady = false
     var runtimeDetail = ""
@@ -67,12 +68,14 @@ struct EnvironmentView: View {
                                 )
                                 Divider()
                                 EnvComponentRow(
-                                    title: "PyTorch 适配包（sm_75）",
-                                    subtitle: "安装目录：/Library/SkyOneCode/pytorch-sm75",
+                                    title: "PyTorch（sm_75）",
+                                    subtitle: snapshot.torchReady && !snapshot.torchDir.isEmpty
+                                        ? "安装目录：\(snapshot.torchDir)"
+                                        : "安装目录：Python 3.13 site-packages",
                                     status: snapshot.torchReady ? "已安装" : "未检测到",
                                     ok: snapshot.torchReady,
                                     detail: snapshot.torchReady ? snapshot.torchVersion : "未找到 torch 适配运行时",
-                                    folder: snapshot.torchReady ? "/Library/SkyOneCode/pytorch-sm75" : nil
+                                    folder: snapshot.torchReady && !snapshot.torchDir.isEmpty ? snapshot.torchDir : nil
                                 )
                                 Divider()
                                 EnvComponentRow(
@@ -225,6 +228,35 @@ struct EnvironmentView: View {
         return nil
     }
 
+    private static func torchSitePackages() -> String? {
+        let fm = FileManager.default
+        var candidates: [String] = []
+        if let py = PythonRuntime.findPython313() {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: py)
+            p.arguments = ["-c", "import sysconfig; print(sysconfig.get_paths()['purelib'])"]
+            let pipe = Pipe(); p.standardOutput = pipe; p.standardError = pipe
+            if (try? p.run()) != nil {
+                p.waitUntilExit()
+                let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                let path = (String(data: data, encoding: .utf8) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                if !path.isEmpty { candidates.append(path) }
+            }
+        }
+        candidates.append(contentsOf: [
+            "/Library/Frameworks/Python.framework/Versions/3.13/lib/python3.13/site-packages",
+            "/usr/local/lib/python3.13/site-packages",
+            "/opt/homebrew/lib/python3.13/site-packages"
+        ])
+        for path in candidates {
+            if fm.fileExists(atPath: path + "/cuda_torch_runtime/env.sh"),
+               fm.fileExists(atPath: path + "/torch/__init__.py") {
+                return path
+            }
+        }
+        return nil
+    }
+
     private static func detect() -> EnvironmentSnapshot {
         var s = EnvironmentSnapshot()
         let fm = FileManager.default
@@ -252,12 +284,11 @@ struct EnvironmentView: View {
             s.cudaVersion = ver + " · NVK-CUDA sm_75"
         }
 
-        let torchDir = "/Library/SkyOneCode/pytorch-sm75"
-        if fm.fileExists(atPath: torchDir + "/env.sh"),
-           fm.fileExists(atPath: torchDir + "/pytorch/torch/__init__.py") {
+        if let site = torchSitePackages() {
             s.torchReady = true
-            let ver = readVersionLine(torchDir + "/VERSION", key: "version") ?? "未知"
-            let torch = readVersionLine(torchDir + "/VERSION", key: "torch") ?? ""
+            s.torchDir = site + "/torch"
+            let ver = readVersionLine(site + "/cuda_torch_runtime/VERSION", key: "version") ?? "未知"
+            let torch = readVersionLine(site + "/cuda_torch_runtime/VERSION", key: "torch") ?? ""
             s.torchVersion = torch.isEmpty ? "版本 \(ver)" : "版本 \(ver) · torch \(torch)"
         }
 

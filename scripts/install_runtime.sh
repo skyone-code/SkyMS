@@ -33,13 +33,15 @@ PY="$(find_python13)" || {
   exit 78
 }
 
-if [ ! -f "/Library/SkyOneCode/pytorch-sm75/env.sh" ]; then
-  echo "错误：未找到 PyTorch 适配包 /Library/SkyOneCode/pytorch-sm75，请先从驱动组件发布页安装" >&2
+SITE="$("$PY" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])' 2>/dev/null || true)"
+if [ -z "$SITE" ] || [ ! -f "$SITE/cuda_torch_runtime/env.sh" ] || [ ! -d "$SITE/torch" ]; then
+  echo "错误：未找到 PyTorch 2.16 适配运行时（官方 Python 3.13 site-packages/cuda_torch_runtime），请先从驱动组件发布页安装 cuda-torch 2.16.0" >&2
   exit 79
 fi
 
 mkdir -p "$RUNTIME"
 echo "使用 Python：$PY"
+echo "PyTorch：$SITE/torch"
 echo "工作区：$WS"
 
 setup() {
@@ -63,39 +65,33 @@ setup msst-venv "$REQ/msst.txt"
 PIP_INDEX_URL="${PIP_INDEX_URL:-https://pypi.org/simple}"
 export PIP_INDEX_URL
 setup lyric-edit-venv "$REQ/lyric_edit.txt"
-# RVC 实时/离线推理：只装云端轻量依赖，torch 来自系统 pytorch-sm75
+# RVC 实时/离线推理：只装云端轻量依赖，torch 来自官方 Python site-packages
 setup rvc-venv "$REQ/rvc.txt"
 RVC_SITE="$RUNTIME/rvc-venv/lib/python3.13/site-packages"
-# transformers 通过 importlib.metadata 检查 torch 版本；系统 torch 不在 venv site-packages 内，
-# 这里补一个最小 dist-info 元数据桩（不安装任何 torch 文件）。
-mkdir -p "$RVC_SITE/torch-2.8.0.dist-info"
-cat > "$RVC_SITE/torch-2.8.0.dist-info/METADATA" <<'META'
-Metadata-Version: 2.1
-Name: torch
-Version: 2.8.0a0+gitba56102
-META
-echo "[rvc-venv] torch 元数据桩已就绪"
+# transformers 通过 importlib.metadata 读取 torch 版本；正式 dist-info 在系统 site-packages，
+# 清理旧版临时元数据桩，避免覆盖真实版本号。
+rm -rf "$RVC_SITE/torch-2.8.0.dist-info" "$RVC_SITE/torch-2.16.0.dist-info"
 
-# 修正 vector_quantize_pytorch 在当前自编译 PyTorch（无分布式支持）下的导入问题
+# 清理旧版为精简 PyTorch 注入的分布式导入兜底，恢复 vector_quantize_pytorch 原样。
 LYRIC_QF="$RUNTIME/lyric-edit-venv/lib/python3.13/site-packages/vector_quantize_pytorch/lookup_free_quantization.py"
-if [ -f "$LYRIC_QF" ] && ! grep -q "_DistNNSafe" "$LYRIC_QF"; then
+if [ -f "$LYRIC_QF" ] && grep -q "_DistNNSafe" "$LYRIC_QF"; then
   "$RUNTIME/lyric-edit-venv/bin/python" - "$LYRIC_QF" <<'PY'
-import pathlib, sys
+import re, pathlib, sys
 p = pathlib.Path(sys.argv[1])
 s = p.read_text()
-old = "from torch.distributed import nn as dist_nn\n"
-new = ("try:\n"
-       "    from torch.distributed import nn as dist_nn\n"
-       "except Exception:\n"
-       "    class _DistNNSafe:\n"
-       "        @staticmethod\n"
-       "        def all_reduce(t):\n"
-       "            return t\n"
-       "    dist_nn = _DistNNSafe()\n")
-if old in s:
-    s = s.replace(old, new, 1)
-elif "from torch.distributed import nn as dist_nn" not in s:
-    sys.exit("未找到预期的 vector_quantize_pytorch 导入语句")
+patched = re.compile(
+    r"try:\n"
+    r"    from torch\.distributed import nn as dist_nn\n"
+    r"except Exception:\n"
+    r"    class _DistNNSafe:\n"
+    r"        @staticmethod\n"
+    r"        def all_reduce\(t\):\n"
+    r"            return t\n"
+    r"    dist_nn = _DistNNSafe\(\)\n"
+)
+s, n = patched.subn("from torch.distributed import nn as dist_nn\n", s, count=1)
+if n == 0:
+    sys.exit("未找到预期的 _DistNNSafe 兜底块")
 p.write_text(s)
 PY
 fi

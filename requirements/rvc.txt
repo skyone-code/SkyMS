@@ -1,4 +1,4 @@
-# RVC 实时/离线推理依赖（torch 由系统 /Library/SkyOneCode/pytorch-sm75 提供）
+# RVC 实时/离线推理依赖（torch 由官方 Python 3.13 site-packages / cuda_torch_runtime 提供）
 transformers==4.49.0
 tokenizers==0.21.4
 huggingface-hub==0.36.2
