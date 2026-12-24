@@ -296,7 +296,7 @@ class ForcedWNConv1d(nn.Module):
 
 # Kernels
 
-use_compile = False
+use_compile = True
 
 
 def compile(function, *args, **kwargs):
