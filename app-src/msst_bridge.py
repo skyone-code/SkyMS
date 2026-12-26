@@ -134,10 +134,6 @@ def main():
             if cpu: cmdline.append('--force_cpu')
             print(f'>>> 阶段 {kind}: {model} ({mtype})，配置 {cfg}', flush=True)
             env = os.environ.copy()
-            _compat_dir = os.path.join(MSST, '_macos_compat')
-            if os.path.isdir(_compat_dir):
-                _pp = env.get('PYTHONPATH', '')
-                env['PYTHONPATH'] = _compat_dir + (os.pathsep + _pp if _pp else '')
             env['MSST_PROG_START'] = str(base_pct)
             env['MSST_PROG_END'] = str(end_pct)
             env['MSST_PROG_LABEL'] = f'阶段 {stage_i + 1}/{total}：{model}'

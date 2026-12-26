@@ -7,4 +7,4 @@ build), so we provide the same call surface backed by a self-contained
 implementation of the checkpoint's architecture.
 """
 
-__version__ = "0.12.2+macos-shim"
+__version__ = "0.12.2+skyms-inference"

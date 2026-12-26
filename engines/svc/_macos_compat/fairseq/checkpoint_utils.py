@@ -41,10 +41,9 @@ def load_model_ensemble_and_task(filenames, arg_overrides=None, task=None,
         ckpt = load_checkpoint_to_cpu(fn)
         cfg = ckpt.get("cfg")
         state = ckpt["model"]
-        model = HubertModel()
-        unexpected = model.load_checkpoint_state(state)
-        if unexpected:
-            print(f"[fairseq-shim] 忽略未使用权重 {len(unexpected)} 个")
+        model = HubertModel.from_state_dict(state, cfg)
+        if unexpected := model.load_checkpoint_state(state):
+            print(f"[fairseq] 忽略未使用权重 {len(unexpected)} 个")
         model.eval()
         models.append(model)
         cfgs.append(cfg)

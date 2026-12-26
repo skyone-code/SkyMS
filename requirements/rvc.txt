@@ -4,3 +4,5 @@ tokenizers==0.21.4
 huggingface-hub==0.36.2
 safetensors==0.8.0
 sounddevice==0.5.6
+# RVC 复用 MSST 的 librosa/numba，numpy ABI 与版本检查必须和 msst.txt 保持一致。
+numpy==2.3.5

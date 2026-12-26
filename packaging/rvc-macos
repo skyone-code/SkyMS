@@ -2,63 +2,32 @@
 # Sky MS · RVC 推理/实时变声启动包装器
 # 使用系统 Python 3.13 + 系统 PyTorch 栈 + 用户目录 rvc-venv（仅云端安装轻量依赖）
 DIR="$(cd "$(dirname "$0")" && pwd -P)" || exit 1
-WS="${SKYMS_WORKSPACE:-${MSST_SVC_WORKSPACE:-$HOME/SkyMS}}"
-RUNTIME="$WS/resources/runtime"
-RVCDIR="$DIR/engines/rvc"
-SVCDIR="$DIR/engines/svc"
+# shellcheck source=_skyms_runtime.sh
+. "$DIR/_skyms_runtime.sh"
 
-find_python13() {
-  for p in "${SKYMS_PYTHON:-${MSST_SVC_PYTHON:-}}" \
-           "/Library/Frameworks/Python.framework/Versions/3.13/bin/python3.13" \
-           "/usr/local/bin/python3.13" \
-           "/opt/homebrew/bin/python3.13" \
-           "$(command -v python3.13 2>/dev/null)"; do
-    [ -n "$p" ] && [ -x "$p" ] || continue
-    if "$p" -c 'import sys; raise SystemExit(0 if sys.version_info[:2] == (3, 13) else 1)' >/dev/null 2>&1; then
-      echo "$p"
-      return 0
-    fi
-  done
-  return 1
-}
+RES_DIR="$(skyms_resource_dir "$DIR")"
+RUNTIME="$(skyms_runtime_dir)"
+RVCDIR="$RES_DIR/engines/rvc"
+SVCDIR="$RES_DIR/engines/svc"
 
-PY="$(find_python13)" || {
+PY="$(skyms_find_python13)" || {
   echo "错误：未找到系统 Python 3.13（只支持 3.13.x，不支持其他版本）。" >&2
   exit 78
 }
+skyms_load_torch_env "$PY" || exit $?
 
-PT="${SKYMS_PYTORCH_HOME:-${MSST_PYTORCH_HOME:-}}"
-if [ -n "$PT" ]; then
-  if [ ! -f "$PT/env.sh" ]; then
-    echo "错误：未找到系统 PyTorch 环境：$PT/env.sh" >&2
-    exit 79
-  fi
-  . "$PT/env.sh"
-else
-  SITE="$("$PY" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])' 2>/dev/null || true)"
-  if [ -n "$SITE" ] && [ -f "$SITE/cuda_torch_runtime/env.sh" ] && [ -d "$SITE/torch" ]; then
-    . "$SITE/cuda_torch_runtime/env.sh"
-  else
-    echo "错误：未找到 PyTorch 运行时（官方 Python site-packages/cuda_torch_runtime/env.sh）" >&2
-    exit 79
-  fi
-fi
-
-RVC_SITE="$RUNTIME/rvc-venv/lib/python3.13/site-packages"
-MSST_SITE="$RUNTIME/msst-venv/lib/python3.13/site-packages"
-SVC_SITE="$RUNTIME/svc-venv/lib/python3.13/site-packages"
-if [ ! -d "$RVC_SITE" ]; then
-  echo "错误：RVC 依赖目录不存在：$RVC_SITE（请在「环境依赖」页安装 / 修复依赖）" >&2
-  exit 80
-fi
+RVC_SITE="$(skyms_venv_site "$RUNTIME" rvc)"
+MSST_SITE="$(skyms_venv_site "$RUNTIME" msst)"
+SVC_SITE="$(skyms_venv_site "$RUNTIME" svc)"
+COMMON_SITE="$RUNTIME/common-site"
+skyms_require_dir "$RVC_SITE" "错误：RVC 依赖目录不存在：$RVC_SITE（请在「环境依赖」页安装 / 修复依赖）" 80
+skyms_require_dir "$COMMON_SITE" "错误：共享 Python 依赖目录不存在：$COMMON_SITE，请重新安装运行依赖。" 80
 
 # rvc-venv 放最前，确保 transformers 4.49 / huggingface-hub 0.36 不被 svc-venv 的 hub 2.7 遮蔽
-export PYTHONPATH="$RVC_SITE:$PYTHONPATH:$RVCDIR:$MSST_SITE:$SVC_SITE:$SVCDIR/_macos_compat:$SVCDIR"
+export PYTHONPATH="$RVC_SITE${PYTHONPATH:+:$PYTHONPATH}:$RVCDIR:$COMMON_SITE:$MSST_SITE:$SVC_SITE:$SVCDIR/_macos_compat:$SVCDIR"
 export PYTHONUNBUFFERED=1
 export PYTORCH_SKIP_CUDNN_COMPATIBILITY_CHECK=1
-if [ -f "$SVC_SITE/certifi/cacert.pem" ]; then
-  export SSL_CERT_FILE="$SVC_SITE/certifi/cacert.pem"
-fi
+skyms_export_certifi "$SVC_SITE"
 cd "$RVCDIR" || exit 1
 NEED_TORCH=1
 case "$1" in

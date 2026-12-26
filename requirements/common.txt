@@ -1,0 +1,15 @@
+# 跨引擎共享的纯 Python 音频依赖。
+# 由 scripts/install_runtime.sh 以 --no-deps 安装到 common-site；
+# torch / numpy / protobuf 等 ABI 或版本隔离要求较高的包仍由各引擎 requirements 管理。
+argbind==0.3.9
+descript-audiotools==0.7.2
+docstring-parser==0.18.0
+ffmpy==1.0.0
+flatten-dict==0.6.0
+importlib-resources==7.1.0
+julius==0.2.8
+markdown2==2.5.6
+pyloudnorm==0.2.0
+pystoi==0.4.1
+randomname==0.2.1
+torch-stoi==0.2.3

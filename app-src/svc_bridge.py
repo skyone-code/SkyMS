@@ -379,7 +379,11 @@ def cmd_infer(a):
         src = Path(f)
         dst = Path('raw') / src.name
         os.makedirs('raw', exist_ok=True)
-        if os.path.abspath(src) != os.path.abspath(dst):
+        try:
+            same_file = dst.exists() and os.path.samefile(src, dst)
+        except OSError:
+            same_file = False
+        if not same_file:
             shutil.copyfile(src, dst)
         names.append(src.name)
     if not names: print('没有输入文件'); return 3

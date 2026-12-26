@@ -15,7 +15,7 @@ rsync -rt --no-links --exclude='__pycache__' --exclude='.DS_Store' --exclude='*.
 rsync -rt --no-links --exclude='examples/' --exclude='ckpts/' --exclude='assets/' --exclude='.git/' --exclude='__pycache__' --exclude='.DS_Store' --exclude='*.pyc' --exclude='g2p_chinese_model/' --exclude='chinese_lexicon.txt' "$ROOT/engines/lyric_edit/" "$APP/Contents/Resources/engines/lyric_edit/"
 rsync -rt --no-links --exclude='assets/' --exclude='logs' --exclude='.venv' --exclude='__pycache__' --exclude='.DS_Store' --exclude='*.pyc' "$ROOT/engines/rvc/" "$APP/Contents/Resources/engines/rvc/"
 
-cp "$ROOT/packaging/svc-macos" "$ROOT/packaging/rvc-macos" "$ROOT/packaging/tela-macos" "$ROOT/packaging/SkyMS-Python" "$ROOT/packaging/lyric-edit" "$ROOT/packaging/启动 Sky MS.command" "$APP/Contents/Resources/"
+cp "$ROOT/packaging/_skyms_runtime.sh" "$ROOT/packaging/svc-macos" "$ROOT/packaging/rvc-macos" "$ROOT/packaging/tela-macos" "$ROOT/packaging/SkyMS-Python" "$ROOT/packaging/lyric-edit" "$ROOT/packaging/启动 Sky MS.command" "$APP/Contents/Resources/"
 chmod +x "$APP/Contents/Resources/svc-macos" "$APP/Contents/Resources/rvc-macos" "$APP/Contents/Resources/tela-macos" "$APP/Contents/Resources/SkyMS-Python" "$APP/Contents/Resources/lyric-edit" "$APP/Contents/Resources/启动 Sky MS.command"
 cp "$ROOT/packaging/assets/AppIcon.icns" "$ROOT"/packaging/assets/SkyMS-Logo*.png "$ROOT"/packaging/assets/SkyMS-MenuBar*.png "$APP/Contents/Resources/"
 cp "$ROOT/scripts/install_runtime.sh" "$APP/Contents/Resources/install-runtime.sh"
