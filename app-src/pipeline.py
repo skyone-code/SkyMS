@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # 一键翻唱：音频 -> MSST 多级分离 -> SVC 转换主 vocal -> 主 vocal + MSST 前两级非 vocal 混音成品
-import sys, os, json, shutil, subprocess, tempfile
+import sys, os, json, shutil, subprocess, tempfile, time
+from datetime import datetime
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORKSPACE = os.path.expanduser("~/SkyMS")
@@ -82,6 +83,26 @@ def mix_final(vocal_path, other_paths, out_path):
     sf.write(out_path, mix, sr, subtype='PCM_16')
     return out_path
 
+HISTORY_FILE = os.path.join(WORKSPACE, 'output', 'conversion', 'pipeline', 'history.json')
+
+def append_history(record):
+    try:
+        os.makedirs(os.path.dirname(HISTORY_FILE), exist_ok=True)
+        items = []
+        if os.path.isfile(HISTORY_FILE):
+            with open(HISTORY_FILE, encoding='utf-8') as f:
+                data = json.load(f)
+            if isinstance(data, list):
+                items = data
+        items.insert(0, record)
+        items = items[:100]
+        tmp_path = HISTORY_FILE + '.tmp'
+        with open(tmp_path, 'w', encoding='utf-8') as f:
+            json.dump(items, f, ensure_ascii=False, indent=2)
+        os.replace(tmp_path, HISTORY_FILE)
+    except Exception as e:
+        print('写入翻唱记录失败:', e, flush=True)
+
 def main():
     a = json.loads(sys.argv[1]) if len(sys.argv) > 1 else {}
     audio = a.get('audio', '')
@@ -103,7 +124,7 @@ def main():
         print('请至少选择一级 MSST 模型'); return 3
     active = [(k, sub) for k, sub in STAGE_DIRS if stages.get(k)]
     msst_json = {'input': src_copy, 'stages': stages,
-                 'fast': bool(a.get('fast', False)), 'tta': bool(a.get('tta', False)),
+                 'fast': False, 'tta': False,
                  'cpu': bool(a.get('cpu', False)), 'store_root': os.path.join(tmp, 'msst_out')}
     print('@@PROGRESS@@5|MSST 人声分离', flush=True)
     msst_env = os.environ.copy()
@@ -135,14 +156,28 @@ def main():
     clean_name = f'{stem}_pipe'
     svc_input = os.path.join(raw_dir, clean_name + '.wav')
     shutil.copy(vocal, svc_input)
-    svc_json = {'inputs': [svc_input], 'model': a.get('svc_model', 'models/xixi_11600.pth'),
-                'config': a.get('svc_config', 'models/xixi_11600.json'), 'spk': a.get('spk', 'xixi'),
+    svc_model = a.get('svc_model', 'models/xixi_11600.pth')
+    svc_config = a.get('svc_config', 'models/xixi_11600.json')
+    spk = str(a.get('spk') or '').strip()
+    speakers = []
+    try:
+        with open(svc_config, encoding='utf-8') as f:
+            cfg_data = json.load(f)
+        speakers = list((cfg_data.get('spk') or {}).keys())
+    except Exception:
+        pass
+    if not spk or (speakers and spk not in speakers):
+        spk = speakers[0] if speakers else (spk or 'xixi')
+    use_diff = bool(a.get('diff_model')) and bool(a.get('diff_config'))
+    svc_json = {'inputs': [svc_input], 'model': svc_model,
+                'config': svc_config, 'spk': spk,
                 'trans': int(a.get('trans', 0)), 'f0p': a.get('f0p', 'rmvpe'), 'auto_f0': True,
                 'k_step': a.get('k_step', '100'), 'format': 'wav', 'output_dir': os.path.join(tmp, 'svc_out'),
-                'enhance': a.get('enhance', False), 'shallow': a.get('shallow', True), 'only_diff': False,
-                'feature_retrieval': a.get('feature_retrieval', False)}
-    if a.get('diff_model'): svc_json['diff_model'] = a['diff_model']
-    if a.get('diff_config'): svc_json['diff_config'] = a['diff_config']
+                'enhance': False, 'shallow': bool(a.get('shallow', True)) and use_diff, 'only_diff': False,
+                'feature_retrieval': False}
+    if use_diff:
+        svc_json['diff_model'] = a['diff_model']
+        svc_json['diff_config'] = a['diff_config']
     print('@@PROGRESS@@50|SVC 歌声转换', flush=True)
     rc = run([SVC_BIN, SVC_BRIDGE, 'infer', json.dumps(svc_json, ensure_ascii=False)], 50, 95)
     if rc != 0:
@@ -170,6 +205,34 @@ def main():
     mix_final(vocal_stem, stem_paths, final_path)
     outs = [final_path, vocal_stem] + stem_paths
     shutil.rmtree(tmp, ignore_errors=True)
+    history_items = [{'label': '成品混音', 'path': final_path},
+                     {'label': '转换后主唱', 'path': vocal_stem}]
+    for i, p in enumerate(stem_paths):
+        history_items.append({'label': f'MSST{i + 1} 非人声', 'path': p})
+    record = {
+        'version': 1,
+        'id': str(int(time.time() * 1000)),
+        'time': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+        'input': audio,
+        'input_name': os.path.basename(audio),
+        'output_dir': out_dir,
+        'msst_stages': stages,
+        'msst_models': [os.path.basename(stages[k]) for k, _ in active if stages.get(k)],
+        'svc_model': svc_json['model'],
+        'svc_config': svc_json['config'],
+        'diff_model': svc_json.get('diff_model', ''),
+        'diff_config': svc_json.get('diff_config', ''),
+        'spk': svc_json['spk'],
+        'trans': svc_json['trans'],
+        'k_step': svc_json['k_step'],
+        'shallow': bool(svc_json.get('shallow', False)),
+        'cover': final_path,
+        'vocal': vocal_stem,
+        'stems': stem_paths,
+        'outputs': outs,
+        'items': history_items,
+    }
+    append_history(record)
     print('@@PROGRESS@@100|翻唱完成', flush=True)
     print('@@JSON@@' + json.dumps({'outputs': outs}, ensure_ascii=False))
     print('翻唱完成，成品:', final_path, flush=True)

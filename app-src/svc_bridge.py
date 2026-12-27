@@ -217,12 +217,12 @@ def cmd_tool(a):
                     'work_configs': ls(['configs', 'logs/44k'], ['.json'])}
         elif mode == 'work':
             dirs = {'models': ls(['logs/44k'], ['.pth']),
-                    'configs': ls(['configs'], ['.json']),
+                    'configs': ls(['configs', 'logs/44k'], ['.json']),
                     'diffs': ls(['logs/44k/diffusion'], ['.pt']),
                     'diff_configs': ls(['configs'], ['.yaml']),
                     'clusters': ls(['logs/44k'], ['.pt', '.pkl']),
                     'work_models': ls(['logs/44k'], ['.pth']),
-                    'work_configs': ls(['configs'], ['.json'])}
+                    'work_configs': ls(['configs', 'logs/44k'], ['.json'])}
         else:
             # 默认混合模式：models 新目录与 logs/44k + configs 旧工作目录一起读取
             dirs = {'models': ls(['models', 'logs/44k'], ['.pth']),

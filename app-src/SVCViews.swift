@@ -36,6 +36,39 @@ final class SVCStore: ObservableObject {
         }
         if !started { loading = false }
     }
+
+    func matchConfig(for model: String) -> String {
+        guard model.hasSuffix(".pth") else { return "" }
+        let base = String(model.dropLast(4))
+        let baseName = (base as NSString).lastPathComponent
+        if model.hasPrefix("logs/") {
+            let dir = (model as NSString).deletingLastPathComponent
+            let generic = (dir as NSString).appendingPathComponent("config.json")
+            if configs.contains(generic) { return generic }
+            if configs.contains("logs/44k/config.json") { return "logs/44k/config.json" }
+            if configs.contains("configs/config.json") { return "configs/config.json" }
+            if let c = configs.first(where: { ($0 as NSString).lastPathComponent == "config.json" }) { return c }
+            return ""
+        }
+        if let c = configs.first(where: { $0 == base + ".json" }) { return c }
+        if let c = configs.first(where: { ($0 as NSString).lastPathComponent == baseName + ".json" }) { return c }
+        return ""
+    }
+
+    func matchDiffConfig(for model: String) -> String {
+        guard model.hasSuffix(".pt") else { return "" }
+        if model.hasPrefix("logs/") {
+            if diffConfigs.contains("configs/diffusion.yaml") { return "configs/diffusion.yaml" }
+            if let c = diffConfigs.first(where: { ($0 as NSString).lastPathComponent == "diffusion.yaml" }) { return c }
+            return ""
+        }
+        let base = String(model.dropLast(3))
+        let baseName = (base as NSString).lastPathComponent
+        if let c = diffConfigs.first(where: { $0 == base + ".yaml" }) { return c }
+        if let c = diffConfigs.first(where: { ($0 as NSString).lastPathComponent == baseName + ".yaml" }) { return c }
+        if let c = diffConfigs.first(where: { $0.hasPrefix(base) && $0.hasSuffix(".yaml") }) { return c }
+        return ""
+    }
 }
 
 func bridgeJSON(_ dict: [String: Any]) -> String {
@@ -297,7 +330,9 @@ struct SVCInferView: View {
             if !cluster.isEmpty && !store.clusters.contains(cluster) { cluster = "" }
             if !store.vocoders.isEmpty && !store.vocoders.contains(vocoder) { vocoder = store.vocoders[0] }
             if !deviceOpts.contains(where: { $0.0 == device }) { device = "Auto" }
-            loadInfo()
+            if !diffModel.isEmpty && (diffConfig.isEmpty || !store.diffConfigs.contains(diffConfig)) { diffChanged() }
+            if !model.isEmpty && (config.isEmpty || !store.configs.contains(config)) { modelChanged() }
+            else { loadInfo() }
         }
     }
     func resetDefaults() {
@@ -322,30 +357,11 @@ struct SVCInferView: View {
         modelChanged()
     }
     func modelChanged() {
-        if !model.isEmpty, model.hasSuffix(".pth") {
-            let wanted = String(model.dropLast(4)) + ".json"
-            if store.configs.contains(wanted) {
-                config = wanted
-            } else if model.hasPrefix("logs/44k/") {
-                if store.configs.contains("configs/config.json") {
-                    config = "configs/config.json"
-                } else if let cfg = store.configs.first(where: { $0.hasPrefix("configs/") && $0.hasSuffix(".json") }) {
-                    config = cfg
-                } else {
-                    config = ""
-                }
-            } else {
-                config = ""
-            }
-        }
+        config = store.matchConfig(for: model)
         loadInfo()
     }
     func diffChanged() {
-        if !diffModel.isEmpty, diffModel.hasSuffix(".pt") {
-            let base = String(diffModel.dropLast(3))
-            if let match = store.diffConfigs.first(where: { $0.hasPrefix(base) || $0 == base + ".yaml" }) { diffConfig = match }
-            else if let match = store.diffConfigs.first(where: { ($0 as NSString).lastPathComponent == (base as NSString).lastPathComponent + ".yaml" }) { diffConfig = match }
-        }
+        diffConfig = store.matchDiffConfig(for: diffModel)
     }
     func loadInfo(force: Bool = false) {
         if model.isEmpty { infoMsg = "请先选择模型"; modelEncoder = "—"; return }

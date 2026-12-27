@@ -1011,10 +1011,18 @@ struct PathField: View {
 struct SectionBox<Content: View>: View {
     let title: String
     let icon: String?
+    let trailing: AnyView?
     let content: () -> Content
     init(_ title: String, icon: String? = nil, @ViewBuilder content: @escaping () -> Content) {
         self.title = title
         self.icon = icon
+        self.trailing = nil
+        self.content = content
+    }
+    init<Trailing: View>(_ title: String, icon: String? = nil, @ViewBuilder trailing: () -> Trailing, @ViewBuilder content: @escaping () -> Content) {
+        self.title = title
+        self.icon = icon
+        self.trailing = AnyView(trailing())
         self.content = content
     }
     var body: some View {
@@ -1045,6 +1053,7 @@ struct SectionBox<Content: View>: View {
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                 Spacer(minLength: 0)
+                if let trailing { trailing }
             }
             content()
         }

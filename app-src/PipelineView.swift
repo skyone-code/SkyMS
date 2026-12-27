@@ -8,25 +8,23 @@ struct PipelineView: View {
     @EnvironmentObject var svcStore: SVCStore
     @State var audio = ""
     @State var outputDir = PIPELINE_OUTPUT_DIR
-    @State var msstModel = "MelBandRoformer_kim.ckpt"
+    @State var msstModel = "mel_band_roformer_vocals_becruily.ckpt"
     @State var karaModel = "mel_band_roformer_karaoke_becruily.ckpt"
-    @State var reverbModel = ""
+    @State var reverbModel = "dereverb_mel_band_roformer_mono_anvuew_sdr_20.4029.ckpt"
     @State var otherModel = ""
     @State var svcModel = "models/xixi_11600.pth"
     @State var svcConfig = "models/xixi_11600.json"
     @State var diffModel = "models/diffusion/xixi_model_2000.pt"
     @State var diffConfig = "models/xixi_model_2000.yaml"
-    @State var spk = "xixi"
     @State var trans = "0"
-    @State var f0p = "rmvpe"
     @State var kStep = "100"
-    @State var fast = false
-    @State var tta = false
-    @State var enhance = false
     @State var shallow = true
-    @State var featureRetrieval = false
     @State var outputs: [String] = []
+    @State var history: [[String: Any]] = []
     @State var configMsg = ""
+
+    var shallowAvailable: Bool { !diffModel.isEmpty && !diffConfig.isEmpty }
+    var effectiveShallow: Bool { shallow && shallowAvailable }
 
     func uniqueOpts(_ first: [String], _ rest: [String], emptyTitle: String? = nil) -> [(String, String)] {
         var seen = Set<String>()
@@ -49,16 +47,9 @@ struct PipelineView: View {
     var svcModelOpts: [(String, String)] {
         uniqueOpts([svcModel], svcStore.models)
     }
-    var svcConfigOpts: [(String, String)] {
-        uniqueOpts([svcConfig], svcStore.configs)
-    }
     var diffModelOpts: [(String, String)] {
         uniqueOpts([diffModel], svcStore.diffs, emptyTitle: "不使用扩散模型")
     }
-    var diffConfigOpts: [(String, String)] {
-        uniqueOpts([diffConfig], svcStore.diffConfigs, emptyTitle: "不使用扩散配置")
-    }
-    let f0Options: [(String, String)] = ["rmvpe","pm","dio","harvest","crepe","fcpe"].map { ($0, $0) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -101,37 +92,89 @@ struct PipelineView: View {
                             CompactRow("其他模型") {
                                 FixedPicker(options: otherOpts, selection: $otherModel, width: 260)
                             }
-                            CompactRow("推理选项") {
-                                Toggle("快速配置", isOn: $fast).toggleStyle(SkyMSLookSwitchStyle())
-                                Toggle("TTA", isOn: $tta).toggleStyle(SkyMSLookSwitchStyle())
-                            }
                         }
                     }
-                    SectionBox("So-VITS-SVC 歌声转换") {
+                    SectionBox("So-VITS-SVC 歌声转换", trailing: {
+                        HStack(spacing: 6) {
+                            Toggle("浅层扩散", isOn: Binding(
+                                get: { effectiveShallow },
+                                set: { shallow = $0 }
+                            ))
+                            .toggleStyle(SkyMSLookSwitchStyle())
+                            .font(.callout)
+                            .disabled(!shallowAvailable)
+                            .help(shallowAvailable ? "启用浅层扩散" : "没有可用的扩散模型配置时不启用")
+                        }
+                        .opacity(shallowAvailable ? 1 : 0.5)
+                    }) {
                         TwoCol {
                             CompactRow("SoVITS 模型") {
                                 FixedPicker(options: svcModelOpts, selection: $svcModel, width: 260)
                             }
-                            CompactRow("模型配置") {
-                                FixedPicker(options: svcConfigOpts, selection: $svcConfig, width: 260)
-                            }
                             CompactRow("扩散模型") {
                                 FixedPicker(options: diffModelOpts, selection: $diffModel, width: 260)
                             }
-                            CompactRow("扩散配置") {
-                                FixedPicker(options: diffConfigOpts, selection: $diffConfig, width: 260)
-                            }
-                            CompactRow("说话人") { TextField("", text: $spk).textFieldStyle(SkyMSFieldStyle()).frame(minWidth: 90, maxWidth: 260) }
                             CompactRow("变调") { TextField("", text: $trans).textFieldStyle(SkyMSFieldStyle()).frame(minWidth: 90, maxWidth: 260) }
-                            CompactRow("f0 预测器") { FixedPicker(options: f0Options, selection: $f0p, width: 260) }
                             CompactRow("浅扩散步数") { TextField("", text: $kStep).textFieldStyle(SkyMSFieldStyle()).frame(minWidth: 90, maxWidth: 260) }
                         }
-                        Divider()
-                        HStack(spacing: 18) {
-                            Toggle("NSF_HIFIGAN 增强", isOn: $enhance).toggleStyle(SkyMSLookSwitchStyle())
-                            Toggle("浅层扩散", isOn: $shallow).toggleStyle(SkyMSLookSwitchStyle())
-                            Toggle("特征检索", isOn: $featureRetrieval).toggleStyle(SkyMSLookSwitchStyle())
-                            Spacer()
+                    }
+                    SectionBox("成品记录（\(history.count)）", icon: "clock.arrow.circlepath") {
+                        if history.isEmpty {
+                            Text("还没有翻唱记录。完成一次翻唱后，成品和分轨路径会保存在这里。")
+                                .font(.caption).foregroundColor(.secondary).padding(.vertical, 4)
+                        } else {
+                            VStack(alignment: .leading, spacing: 8) {
+                                ForEach(Array(history.enumerated()), id: \.offset) { idx, rec in
+                                    let items = recordItems(rec)
+                                    let inputName = rec["input_name"] as? String ?? (((rec["input"] as? String ?? "") as NSString).lastPathComponent)
+                                    let timeText = rec["time"] as? String ?? ""
+                                    let summaryText = recordSummary(rec)
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        HStack(spacing: 8) {
+                                            Text(inputName.isEmpty ? "未命名" : inputName)
+                                                .font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                                            if idx == 0 {
+                                                Text("最新").font(.caption2.weight(.semibold))
+                                                    .padding(.horizontal, 5).padding(.vertical, 1)
+                                                    .background(Color.accentColor.opacity(0.16), in: Capsule())
+                                                    .foregroundStyle(Color.accentColor)
+                                            }
+                                            Spacer(minLength: 8)
+                                            Text(timeText).font(.caption2).foregroundColor(.secondary).monospacedDigit()
+                                        }
+                                        if !summaryText.isEmpty {
+                                            Text(summaryText).font(.caption).foregroundColor(.secondary).lineLimit(1).truncationMode(.tail)
+                                        }
+                                        ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                                            let label = item["label"] as? String ?? "文件"
+                                            let rawPath = item["path"] as? String ?? ""
+                                            let exists = !rawPath.isEmpty && FileManager.default.fileExists(atPath: rawPath)
+                                            HStack(spacing: 8) {
+                                                Text(label).font(.caption.weight(.semibold))
+                                                    .foregroundColor(.secondary)
+                                                    .frame(width: 92, alignment: .leading)
+                                                Text((rawPath as NSString).lastPathComponent)
+                                                    .font(.caption)
+                                                    .lineLimit(1).truncationMode(.middle)
+                                                    .foregroundColor(exists ? .primary : .secondary)
+                                                    .help(rawPath)
+                                                Spacer(minLength: 8)
+                                                Button {
+                                                    if exists { NSWorkspace.shared.open(URL(fileURLWithPath: rawPath)) }
+                                                } label: { Image(systemName: "play.circle") }
+                                                    .buttonStyle(.borderless).controlSize(.small)
+                                                    .disabled(!exists).help("用默认播放器打开")
+                                                Button { revealPath(rawPath) } label: { Image(systemName: "folder") }
+                                                    .buttonStyle(.borderless).controlSize(.small)
+                                                    .disabled(rawPath.isEmpty).help("在访达中显示")
+                                            }
+                                        }
+                                    }
+                                    .padding(10)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .skyMSInnerPanel(radius: 10)
+                                }
+                            }
                         }
                     }
                 }
@@ -148,7 +191,7 @@ struct PipelineView: View {
                 }
                 SkyMSRefreshButton(help: "刷新模型") {
                     msstStore.load(force: true)
-                    svcStore.refresh(backend, force: true)
+                    svcStore.refresh(backend, force: true) { ensureSvcSelection() }
                 }
                 .disabled(backend.running)
             }
@@ -157,22 +200,83 @@ struct PipelineView: View {
         }
         .onAppear {
             msstStore.load()
+            ensureMSSTDefaults()
             DispatchQueue.main.async {
                 if !appState.pendingPipelineInput.isEmpty {
                     audio = appState.pendingPipelineInput
                     appState.pendingPipelineInput = ""
                 }
             }
-            if karaModel.isEmpty || msstStore.kara[karaModel] == nil {
-                if msstStore.kara["mel_band_roformer_karaoke_becruily.ckpt"] != nil { karaModel = "mel_band_roformer_karaoke_becruily.ckpt" }
-                else if let f = msstStore.kara.keys.sorted().first { karaModel = f }
+            if !svcStore.loaded {
+                svcStore.refresh(backend, includeDevices: false) { ensureSvcSelection() }
+            } else {
+                ensureSvcSelection()
             }
-            if !svcStore.loaded { svcStore.refresh(backend, includeDevices: false) }
+            loadHistory()
             DispatchQueue.main.async { NSApp.keyWindow?.makeFirstResponder(nil) }
         }
         .onChange(of: appState.pendingPipelineInput) { _, v in
             if !v.isEmpty { audio = v; DispatchQueue.main.async { appState.pendingPipelineInput = "" } }
         }
+        .onChange(of: svcStore.loaded) { _, loaded in
+            if loaded { ensureSvcSelection() }
+        }
+        .onChange(of: svcModel) { _, _ in refreshSvcConfig() }
+        .onChange(of: diffModel) { _, _ in refreshDiffConfig() }
+    }
+
+    func ensureMSSTDefaults() {
+        if !msstModel.isEmpty && msstStore.vocal[msstModel] == nil {
+            if msstStore.vocal["mel_band_roformer_vocals_becruily.ckpt"] != nil { msstModel = "mel_band_roformer_vocals_becruily.ckpt" }
+            else if let f = msstStore.vocal.keys.filter({ $0 != "None" }).sorted().first { msstModel = f }
+        }
+        if !karaModel.isEmpty && msstStore.kara[karaModel] == nil {
+            if msstStore.kara["mel_band_roformer_karaoke_becruily.ckpt"] != nil { karaModel = "mel_band_roformer_karaoke_becruily.ckpt" }
+            else if let f = msstStore.kara.keys.filter({ $0 != "None" }).sorted().first { karaModel = f }
+        }
+        if !reverbModel.isEmpty && msstStore.reverb[reverbModel] == nil {
+            if msstStore.reverb["dereverb_mel_band_roformer_mono_anvuew_sdr_20.4029.ckpt"] != nil {
+                reverbModel = "dereverb_mel_band_roformer_mono_anvuew_sdr_20.4029.ckpt"
+            } else {
+                reverbModel = ""
+            }
+        }
+    }
+
+    func matchSvcConfig(for model: String) -> String {
+        svcStore.matchConfig(for: model)
+    }
+
+    func matchDiffConfig(for model: String) -> String {
+        svcStore.matchDiffConfig(for: model)
+    }
+
+    func refreshSvcConfig() {
+        if svcModel.isEmpty { svcConfig = ""; return }
+        let matched = matchSvcConfig(for: svcModel)
+        if !matched.isEmpty { svcConfig = matched }
+        else if svcStore.loaded { svcConfig = "" }
+    }
+
+    func refreshDiffConfig() {
+        if diffModel.isEmpty { diffConfig = ""; return }
+        let matched = matchDiffConfig(for: diffModel)
+        if !matched.isEmpty { diffConfig = matched }
+        else if svcStore.loaded { diffConfig = "" }
+    }
+
+    func ensureSvcSelection() {
+        guard svcStore.loaded else { return }
+        if !svcStore.models.isEmpty && (svcModel.isEmpty || !svcStore.models.contains(svcModel)) {
+            if svcStore.models.contains("models/xixi_11600.pth") { svcModel = "models/xixi_11600.pth" }
+            else { svcModel = svcStore.models[0] }
+        }
+        if !diffModel.isEmpty && !svcStore.diffs.contains(diffModel) {
+            if svcStore.diffs.contains("models/diffusion/xixi_model_2000.pt") { diffModel = "models/diffusion/xixi_model_2000.pt" }
+            else { diffModel = "" }
+        }
+        refreshSvcConfig()
+        refreshDiffConfig()
     }
 
     func cfgString(_ o: [String: Any], _ key: String, _ fallback: String) -> String {
@@ -195,23 +299,18 @@ struct PipelineView: View {
         karaModel = cfgString(o, "kara_model", karaModel)
         reverbModel = cfgString(o, "reverb_model", reverbModel)
         otherModel = cfgString(o, "other_model", otherModel)
-        fast = cfgBool(o, "fast", fast)
-        tta = cfgBool(o, "tta", tta)
         svcModel = cfgString(o, "svc_model", svcModel)
-        svcConfig = cfgString(o, "svc_config", svcConfig)
         diffModel = cfgString(o, "diff_model", diffModel)
-        diffConfig = cfgString(o, "diff_config", diffConfig)
-        spk = cfgString(o, "spk", spk)
         if let t = o["trans"] as? Int { trans = String(t) }
         else if let t = o["trans"] as? String { trans = t }
-        f0p = cfgString(o, "f0p", f0p)
         if let k = o["k_step"] as? Int { kStep = String(k) }
         else if let k = o["k_step"] as? String { kStep = k }
-        enhance = cfgBool(o, "enhance", enhance)
         shallow = cfgBool(o, "shallow", shallow)
-        featureRetrieval = cfgBool(o, "feature_retrieval", featureRetrieval)
         let od = cfgString(o, "output_dir", outputDir)
         if !od.isEmpty { outputDir = od }
+        ensureMSSTDefaults()
+        if svcStore.loaded { ensureSvcSelection() }
+        else { refreshSvcConfig(); refreshDiffConfig() }
         configMsg = "已导入配置：" + (p as NSString).lastPathComponent
     }
     func savePipelineConfig() {
@@ -221,13 +320,10 @@ struct PipelineView: View {
             "version": 1,
             "msst_model": msstModel, "kara_model": karaModel,
             "reverb_model": reverbModel, "other_model": otherModel,
-            "fast": fast, "tta": tta,
             "svc_model": svcModel, "svc_config": svcConfig,
             "diff_model": diffModel, "diff_config": diffConfig,
-            "spk": spk, "trans": Int(trans) ?? 0, "f0p": f0p,
-            "k_step": Int(kStep) ?? 100,
-            "enhance": enhance, "shallow": shallow,
-            "feature_retrieval": featureRetrieval,
+            "trans": Int(trans) ?? 0, "f0p": "rmvpe",
+            "k_step": Int(kStep) ?? 100, "shallow": effectiveShallow,
             "output_dir": outputDir,
         ]
         if let d = try? JSONSerialization.data(withJSONObject: o, options: [.prettyPrinted, .sortedKeys]) {
@@ -242,18 +338,64 @@ struct PipelineView: View {
         }
     }
 
+    func loadHistory() {
+        let p = PIPELINE_OUTPUT_DIR + "/history.json"
+        guard let d = try? Data(contentsOf: URL(fileURLWithPath: p)),
+              let arr = try? JSONSerialization.jsonObject(with: d) as? [[String: Any]] else {
+            history = []
+            return
+        }
+        history = arr
+    }
+
+    func recordItems(_ rec: [String: Any]) -> [[String: Any]] {
+        if let items = rec["items"] as? [[String: Any]], !items.isEmpty { return items }
+        let outs = rec["outputs"] as? [String] ?? []
+        return outs.enumerated().map { idx, p in
+            ["label": idx == 0 ? "成品混音" : (idx == 1 ? "转换后主唱" : "分轨 \(idx - 1)"), "path": p]
+        }
+    }
+
+    func recordSummary(_ rec: [String: Any]) -> String {
+        var parts: [String] = []
+        if let msst = rec["msst_models"] as? [String], !msst.isEmpty {
+            parts.append("MSST: " + msst.joined(separator: " → "))
+        }
+        if let svc = rec["svc_model"] as? String, !svc.isEmpty {
+            parts.append("SVC: " + (svc as NSString).lastPathComponent)
+        }
+        if let diff = rec["diff_model"] as? String, !diff.isEmpty {
+            parts.append("扩散: " + (diff as NSString).lastPathComponent)
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    func revealPath(_ path: String) {
+        let p = path.trimmingCharacters(in: .whitespaces)
+        guard !p.isEmpty else { return }
+        if FileManager.default.fileExists(atPath: p) {
+            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p)])
+        } else {
+            let dir = (p as NSString).deletingLastPathComponent
+            if FileManager.default.fileExists(atPath: dir) { NSWorkspace.shared.open(URL(fileURLWithPath: dir)) }
+        }
+    }
+
     func runPipe() {
         var stages: [String: String] = [:]
         if !msstModel.isEmpty { stages["vocal"] = msstModel }
         if !karaModel.isEmpty { stages["kara"] = karaModel }
         if !reverbModel.isEmpty { stages["reverb"] = reverbModel }
         if !otherModel.isEmpty { stages["other"] = otherModel }
-        let o: [String: Any] = ["audio": audio, "output_dir": outputDir, "stages": stages, "fast": fast, "tta": tta,
-                                "svc_model": svcModel, "svc_config": svcConfig, "diff_model": diffModel, "diff_config": diffConfig,
-                                "spk": spk, "trans": Int(trans) ?? 0, "f0p": f0p, "k_step": kStep,
-                                "enhance": enhance, "shallow": shallow, "feature_retrieval": featureRetrieval]
+        let o: [String: Any] = ["audio": audio, "output_dir": outputDir, "stages": stages,
+                                "svc_model": svcModel, "svc_config": svcConfig,
+                                "diff_model": shallowAvailable ? diffModel : "",
+                                "diff_config": shallowAvailable ? diffConfig : "",
+                                "trans": Int(trans) ?? 0, "f0p": "rmvpe", "k_step": kStep,
+                                "shallow": effectiveShallow]
         backend.run("./svc-macos", [ROOT + "/app-src/pipeline.py", bridgeJSON(o)]) { _ in
             outputs = backend.lastJSON["outputs"] as? [String] ?? []
+            loadHistory()
         }
     }
 }
