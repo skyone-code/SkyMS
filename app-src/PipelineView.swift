@@ -66,21 +66,21 @@ struct PipelineView: View {
                 VStack(spacing: 10) {
                     SectionBox("输入与输出") {
                         CompactRow("输入歌曲") {
-                            TextField("选择待处理的歌曲文件", text: $audio).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 360)
-                            Button("文件…") { if let p = pickFile(types: ["wav","flac","mp3","m4a","aac","ogg"], startDir: PIPELINE_INPUT_DIR) { audio = p } }.fixedSize()
-                            Button("音源…") { appState.tab = 5 }.fixedSize()
+                            TextField("选择待处理的歌曲文件", text: $audio).textFieldStyle(SkyMSFieldStyle()).frame(minWidth: 140, maxWidth: 360)
+                            SkyMSSecondaryButton(title: "文件…") { if let p = pickFile(types: ["wav","flac","mp3","m4a","aac","ogg"], startDir: PIPELINE_INPUT_DIR) { audio = p } }.fixedSize()
+                            SkyMSSecondaryButton(title: "音源…") { appState.tab = 5 }.fixedSize()
                         }
                         CompactRow("最终输出目录") {
-                            TextField("", text: $outputDir).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 360)
-                            Button("选择文件夹…") { if let p = pickFolder(startDir: outputDir) { outputDir = p } }.fixedSize()
-                            Button("在访达打开") { NSWorkspace.shared.open(URL(fileURLWithPath: outputDir)) }.fixedSize()
-                            Button("恢复默认") { outputDir = PIPELINE_OUTPUT_DIR }.disabled(outputDir == PIPELINE_OUTPUT_DIR).fixedSize()
+                            TextField("", text: $outputDir).textFieldStyle(SkyMSFieldStyle()).frame(minWidth: 140, maxWidth: 360)
+                            SkyMSSecondaryButton(title: "选择文件夹…") { if let p = pickFolder(startDir: outputDir) { outputDir = p } }.fixedSize()
+                            SkyMSSecondaryButton(title: "在访达打开") { NSWorkspace.shared.open(URL(fileURLWithPath: outputDir)) }.fixedSize()
+                            SkyMSSecondaryButton(title: "恢复默认") { outputDir = PIPELINE_OUTPUT_DIR }.disabled(outputDir == PIPELINE_OUTPUT_DIR).fixedSize()
                         }
                         Divider()
                         HStack(spacing: 8) {
                             Text("配置预设").font(.callout).foregroundColor(.secondary).frame(width: 128, alignment: .leading)
-                            Button("导入配置…") { loadPipelineConfig() }
-                            Button("导出配置…") { savePipelineConfig() }
+                            SkyMSSecondaryButton(title: "导入配置…") { loadPipelineConfig() }
+                            SkyMSSecondaryButton(title: "导出配置…") { savePipelineConfig() }
                             if !configMsg.isEmpty {
                                 Text(configMsg).font(.caption).foregroundColor(.secondary).lineLimit(1)
                             }
@@ -102,8 +102,8 @@ struct PipelineView: View {
                                 FixedPicker(options: otherOpts, selection: $otherModel, width: 260)
                             }
                             CompactRow("推理选项") {
-                                Toggle("快速配置", isOn: $fast).toggleStyle(.checkbox)
-                                Toggle("TTA", isOn: $tta).toggleStyle(.checkbox)
+                                Toggle("快速配置", isOn: $fast).toggleStyle(SkyMSLookSwitchStyle())
+                                Toggle("TTA", isOn: $tta).toggleStyle(SkyMSLookSwitchStyle())
                             }
                         }
                     }
@@ -121,16 +121,16 @@ struct PipelineView: View {
                             CompactRow("扩散配置") {
                                 FixedPicker(options: diffConfigOpts, selection: $diffConfig, width: 260)
                             }
-                            CompactRow("说话人") { TextField("", text: $spk).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 260) }
-                            CompactRow("变调") { TextField("", text: $trans).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 260) }
+                            CompactRow("说话人") { TextField("", text: $spk).textFieldStyle(SkyMSFieldStyle()).frame(minWidth: 90, maxWidth: 260) }
+                            CompactRow("变调") { TextField("", text: $trans).textFieldStyle(SkyMSFieldStyle()).frame(minWidth: 90, maxWidth: 260) }
                             CompactRow("f0 预测器") { FixedPicker(options: f0Options, selection: $f0p, width: 260) }
-                            CompactRow("浅扩散步数") { TextField("", text: $kStep).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 260) }
+                            CompactRow("浅扩散步数") { TextField("", text: $kStep).textFieldStyle(SkyMSFieldStyle()).frame(minWidth: 90, maxWidth: 260) }
                         }
                         Divider()
                         HStack(spacing: 18) {
-                            Toggle("NSF_HIFIGAN 增强", isOn: $enhance).toggleStyle(.checkbox)
-                            Toggle("浅层扩散", isOn: $shallow).toggleStyle(.checkbox)
-                            Toggle("特征检索", isOn: $featureRetrieval).toggleStyle(.checkbox)
+                            Toggle("NSF_HIFIGAN 增强", isOn: $enhance).toggleStyle(SkyMSLookSwitchStyle())
+                            Toggle("浅层扩散", isOn: $shallow).toggleStyle(SkyMSLookSwitchStyle())
+                            Toggle("特征检索", isOn: $featureRetrieval).toggleStyle(SkyMSLookSwitchStyle())
                             Spacer()
                         }
                     }

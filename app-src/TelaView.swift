@@ -426,8 +426,8 @@ struct TelaView: View {
                                 Text("H3 视频需要用户目录中的 Tela 运行时（约 66 MB）与 ffmpeg / ffprobe；App 内不含这些文件。请先在环境依赖页从云端下载或导入运行时包。")
                                     .font(.callout).foregroundColor(.orange)
                                 Spacer(minLength: 8)
-                                Button("前往环境依赖") { appState.tab = 7 }
-                                Button("重新检查") { store.refresh(force: true) }
+                                SkyMSSecondaryButton(title: "前往环境依赖") { appState.tab = 7 }
+                                SkyMSSecondaryButton(title: "重新检查") { store.refresh(force: true) }
                             }
                         }
                     } else if store.loaded && store.ready && !store.coreReady {
@@ -436,11 +436,11 @@ struct TelaView: View {
                                 Text("文生视频至少需要 FL2VA 主模型、Qwen3-VL 文本编码器、视频 VAE 与音频 VAE（INT4 必装合计约 30 GB）；参考生视频/配音还需 Ref2VA 主模型（按需）。不打进 App，请在环境依赖页从云端下载必装模型。")
                                     .font(.callout).foregroundColor(.orange)
                                 Spacer(minLength: 8)
-                                Button("前往模型管理（H3 视频）") {
+                                SkyMSSecondaryButton(title: "前往模型管理（H3 视频）") {
                                     UserDefaults.standard.set("tela", forKey: "skyMSRequestModelTab")
                                     appState.tab = 6
                                 }
-                                Button("重新检查") { store.refresh(force: true) }
+                                SkyMSSecondaryButton(title: "重新检查") { store.refresh(force: true) }
                             }
                         }
                     }
@@ -478,7 +478,7 @@ struct TelaView: View {
                         .buttonStyle(SkyMSPrimaryButtonStyle())
                         .help("取消当前队列任务并继续下一个排队任务")
                 } else {
-                    Button(generatingDepth ? "生成深度图中…" : "开始生成") { startGeneration() }
+                    Button(generatingDepth ? "生成深度图中…" : "开始生成") { startGeneration() }.buttonStyle(SkyMSPrimaryButtonStyle()).disabled(generatingDepth)
                         .buttonStyle(SkyMSPrimaryButtonStyle())
                         .disabled(!store.ready || !store.coreReady || anyRunning || generatingDepth)
                 }
@@ -602,16 +602,16 @@ struct TelaView: View {
                 }
                 CompactRow("宽 × 高") {
                     HStack(spacing: 6) {
-                        TextField("宽", value: $width, format: .number).textFieldStyle(.roundedBorder).frame(width: 64)
+                        TextField("宽", value: $width, format: .number).textFieldStyle(SkyMSFieldStyle()).frame(width: 64)
                         Text("×").foregroundColor(.secondary)
-                        TextField("高", value: $height, format: .number).textFieldStyle(.roundedBorder).frame(width: 64)
+                        TextField("高", value: $height, format: .number).textFieldStyle(SkyMSFieldStyle()).frame(width: 64)
                         Text("px").font(.caption).foregroundColor(.secondary)
                     }
                 }
                 if mode != "img" {
                     CompactRow("时长", help: "按 24fps 换算帧数；最长 600 秒（10 分钟）。长视频自动/手动启用窗口采样。") {
                         HStack(spacing: 8) {
-                            TextField("秒", value: $duration, format: .number).textFieldStyle(.roundedBorder).frame(width: 64)
+                            TextField("秒", value: $duration, format: .number).textFieldStyle(SkyMSFieldStyle()).frame(width: 64)
                             Text("秒 · \(framedCount) 帧 · 24 fps").font(.caption).foregroundColor(.secondary)
                         }
                     }
@@ -628,7 +628,7 @@ struct TelaView: View {
                     }
                 }
                 CompactRow("种子", help: "-1 为随机种子；固定种子可复现") {
-                    TextField("-1 / 42", text: $seedText).textFieldStyle(.roundedBorder).frame(width: 100)
+                    TextField("-1 / 42", text: $seedText).textFieldStyle(SkyMSFieldStyle()).frame(width: 100)
                 }
             }
 
@@ -638,10 +638,10 @@ struct TelaView: View {
                     Spacer(minLength: 8)
                     Menu {
                         if promptRefTags.isEmpty {
-                            Button("先在下方添加参考素材槽位") {}.disabled(true)
+                            SkyMSSecondaryButton(title: "先在下方添加参考素材槽位") {}.disabled(true)
                         } else {
                             ForEach(promptRefTags, id: \.self) { tag in
-                                Button(tag) { appendPromptTag(tag) }
+                                SkyMSSecondaryButton(title: tag) { appendPromptTag(tag) }
                             }
                         }
                     } label: { Label("插入引用", systemImage: "at") }
@@ -652,7 +652,7 @@ struct TelaView: View {
                     .help("在独立大窗口编辑提示词（支持快捷插入素材标签、粘贴剪贴板）")
                     Menu {
                         ForEach(skills) { sk in
-                            Button("\(sk.name) — \(sk.desc)") {
+                            SkyMSSecondaryButton(title: "\(sk.name) — \(sk.desc)") {
                                 prompt = sk.prompt
                                 appendLog("已套用技能模板：\(sk.name)")
                             }
@@ -661,11 +661,11 @@ struct TelaView: View {
                     .disabled(skills.isEmpty)
                 }
                 TextEditor(text: $prompt)
-                    .font(.callout)
+                    .font(.system(size: 12))
+                    .scrollContentBackground(.hidden)
+                    .padding(6)
                     .frame(minHeight: 92, maxHeight: 140)
-                    .padding(4)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .textBackgroundColor)))
-                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.gray.opacity(0.28), lineWidth: 1))
+                    .skyMSInnerPanel(radius: 10)
                 Text("支持小肥猴风格 6 个提示词技能模板；参考图使用 <Picture 1>、视频使用 <Video 1>、音频使用 <Audio 1>，对白可写 <d>[Chinese] 台词</d>。")
                     .font(.caption).foregroundColor(.secondary)
             }
@@ -674,7 +674,7 @@ struct TelaView: View {
 
             TwoCol {
                 CompactRow("输出文件名", help: "留空自动按模式 + 时间命名；保存到 ~/SkyMS/output/tela") {
-                    TextField("留空自动命名", text: $outName).textFieldStyle(.roundedBorder).frame(maxWidth: 220)
+                    TextField("留空自动命名", text: $outName).textFieldStyle(SkyMSFieldStyle()).frame(maxWidth: 220)
                 }
                 if mode != "img" {
                     CompactRow("音频") {
@@ -693,8 +693,8 @@ struct TelaView: View {
                     Image(systemName: "checkmark.circle.fill").foregroundColor(.green)
                     Text("上次输出：\((lastOutput as NSString).lastPathComponent)").font(.caption).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 8)
-                    Button(lastOutput.lowercased().hasSuffix(".png") ? "打开图片" : "打开视频") { NSWorkspace.shared.open(URL(fileURLWithPath: lastOutput)) }
-                    Button("在访达中显示") { revealInFinder(lastOutput) }
+                    SkyMSSecondaryButton(title: lastOutput.lowercased().hasSuffix(".png") ? "打开图片" : "打开视频") { NSWorkspace.shared.open(URL(fileURLWithPath: lastOutput)) }
+                    SkyMSSecondaryButton(title: "在访达中显示") { revealInFinder(lastOutput) }
                 }
             }
         }
@@ -706,17 +706,17 @@ struct TelaView: View {
             HStack(spacing: 8) {
                 Text("分镜 md（可选）").font(.callout).foregroundColor(.secondary).frame(width: 190, alignment: .leading)
                 TextField("选择 FEIHOU_SHOT 分镜 md / txt", text: $storyboardPath)
-                    .textFieldStyle(.roundedBorder).frame(maxWidth: 300)
-                Button("选择 md…") {
+                    .textFieldStyle(SkyMSFieldStyle()).frame(maxWidth: 300)
+                SkyMSSecondaryButton(title: "选择 md…") {
                     if let p = pickFile(types: ["md", "markdown", "txt"], startDir: WORKSPACE + "/input") {
                         storyboardPath = p
                         parseStoryboard()
                     }
                 }
-                Button("清空") {
+                SkyMSSecondaryButton(title: "清空") {
                     storyboardPath = ""; storyboardInfo = ""; storyboardError = ""; storyboardBlocks = []
                 }.disabled(storyboardPath.isEmpty && storyboardInfo.isEmpty && storyboardError.isEmpty)
-                Button("重新读取") { parseStoryboard() }.disabled(storyboardPath.isEmpty)
+                SkyMSSecondaryButton(title: "重新读取") { parseStoryboard() }.disabled(storyboardPath.isEmpty)
                 Spacer(minLength: 0)
             }
             if !storyboardInfo.isEmpty {
@@ -734,11 +734,11 @@ struct TelaView: View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 8) {
                 Text(title).font(.callout).foregroundColor(.secondary).frame(width: 190, alignment: .leading).lineLimit(1)
-                Button("添加…") {
+                SkyMSSecondaryButton(title: "添加…") {
                     let p = pickFiles(types: types, startDir: WORKSPACE + "/input")
                     if !p.isEmpty { files.wrappedValue.append(contentsOf: p) }
                 }
-                Button("清空") { files.wrappedValue.removeAll() }.disabled(files.wrappedValue.isEmpty)
+                SkyMSSecondaryButton(title: "清空") { files.wrappedValue.removeAll() }.disabled(files.wrappedValue.isEmpty)
                 Text(hint).font(.caption).foregroundColor(.secondary).lineLimit(1)
                 Spacer(minLength: 0)
             }
@@ -748,7 +748,7 @@ struct TelaView: View {
                         Image(systemName: "link").foregroundColor(.secondary)
                         Text(r).font(.caption).lineLimit(1).truncationMode(.middle)
                         Spacer(minLength: 8)
-                        Button("移除") { if idx < files.wrappedValue.count { files.wrappedValue.remove(at: idx) } }.controlSize(.small)
+                        SkyMSSecondaryButton(title: "移除") { if idx < files.wrappedValue.count { files.wrappedValue.remove(at: idx) } }.controlSize(.small)
                     }
                     .padding(.horizontal, 8).padding(.vertical, 3)
                     .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.04)))
@@ -763,15 +763,15 @@ struct TelaView: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
                     Text(mode == "i2v" ? "首帧图片" : "首帧 / 尾帧图片").font(.callout).foregroundColor(.secondary).frame(width: 128, alignment: .leading)
-                    TextField("选择图片（PNG / JPG / WebP）", text: $firstFrame).textFieldStyle(.roundedBorder)
-                    Button("选择首帧") { if let p = pickFile(types: ["png", "jpg", "jpeg", "webp"], startDir: WORKSPACE + "/input") { firstFrame = p } }
+                    TextField("选择图片（PNG / JPG / WebP）", text: $firstFrame).textFieldStyle(SkyMSFieldStyle())
+                    SkyMSSecondaryButton(title: "选择首帧") { if let p = pickFile(types: ["png", "jpg", "jpeg", "webp"], startDir: WORKSPACE + "/input") { firstFrame = p } }
                 }
                 if mode == "fl2v" {
                     HStack(spacing: 8) {
                         Text("尾帧图片").font(.callout).foregroundColor(.secondary).frame(width: 128, alignment: .leading)
-                        TextField("可选；与首帧相同可做无缝循环", text: $lastFrame).textFieldStyle(.roundedBorder)
-                        Button("选择尾帧") { if let p = pickFile(types: ["png", "jpg", "jpeg", "webp"], startDir: WORKSPACE + "/input") { lastFrame = p } }
-                        Button("清空") { lastFrame = "" }
+                        TextField("可选；与首帧相同可做无缝循环", text: $lastFrame).textFieldStyle(SkyMSFieldStyle())
+                        SkyMSSecondaryButton(title: "选择尾帧") { if let p = pickFile(types: ["png", "jpg", "jpeg", "webp"], startDir: WORKSPACE + "/input") { lastFrame = p } }
+                        SkyMSSecondaryButton(title: "清空") { lastFrame = "" }
                     }
                 }
             }
@@ -808,13 +808,13 @@ struct TelaView: View {
                     CompactRow("关键帧锁定（--pins）", help: "可选。逗号分隔帧号，每张原始参考图对应 1 项；留空 = 不锁帧。支持 none 跳过单张（需 Tela 0.5.5+），例如 12,190 或 none,0。") {
                         HStack(spacing: 8) {
                             TextField("留空不锁；例 12,190", text: $pinsText)
-                                .textFieldStyle(.roundedBorder).frame(maxWidth: 210)
+                                .textFieldStyle(SkyMSFieldStyle()).frame(maxWidth: 210)
                             Text("释放阈值").font(.caption).foregroundColor(.secondary)
                             TextField("0.9", value: $keyframeUntil, format: .number)
-                                .textFieldStyle(.roundedBorder).frame(width: 56)
+                                .textFieldStyle(SkyMSFieldStyle()).frame(width: 56)
                                 .disabled(pinsText.trimmingCharacters(in: .whitespaces).isEmpty)
                                 .help("keyframe-until：填了 pins 才生效；0 = 不提前释放")
-                            Button("清空") { pinsText = "" }.disabled(pinsText.isEmpty)
+                            SkyMSSecondaryButton(title: "清空") { pinsText = "" }.disabled(pinsText.isEmpty)
                         }
                     }
                 }
@@ -837,16 +837,16 @@ struct TelaView: View {
         } else if mode == "extend" {
             HStack(spacing: 8) {
                 Text("续写源视频").font(.callout).foregroundColor(.secondary).frame(width: 128, alignment: .leading)
-                TextField("选择前一段 MP4", text: $extendPath).textFieldStyle(.roundedBorder)
-                Button("选择视频") { if let p = pickFile(types: ["mp4", "mov", "m4v"], startDir: WORKSPACE + "/output/tela") { extendPath = p } }
+                TextField("选择前一段 MP4", text: $extendPath).textFieldStyle(SkyMSFieldStyle())
+                SkyMSSecondaryButton(title: "选择视频") { if let p = pickFile(types: ["mp4", "mov", "m4v"], startDir: WORKSPACE + "/output/tela") { extendPath = p } }
             }
             Text("续写会锁定源视频首帧的视频与音频衔接；也可以在下方历史记录中右键“续写”自动填入。")
                 .font(.caption).foregroundColor(.secondary)
         } else if mode == "dub" {
             HStack(spacing: 8) {
                 Text("配音源视频").font(.callout).foregroundColor(.secondary).frame(width: 128, alignment: .leading)
-                TextField("选择需要配音的 MP4", text: $dubPath).textFieldStyle(.roundedBorder)
-                Button("选择视频") { if let p = pickFile(types: ["mp4", "mov", "m4v"], startDir: WORKSPACE + "/output/tela") { dubPath = p } }
+                TextField("选择需要配音的 MP4", text: $dubPath).textFieldStyle(SkyMSFieldStyle())
+                SkyMSSecondaryButton(title: "选择视频") { if let p = pickFile(types: ["mp4", "mov", "m4v"], startDir: WORKSPACE + "/output/tela") { dubPath = p } }
             }
             Text("配音只重新生成并替换音轨，视频流无损复制（-c:v copy）；可在历史记录右键“配音”自动填入。")
                 .font(.caption).foregroundColor(.secondary)
@@ -871,23 +871,23 @@ struct TelaView: View {
                         Toggle("启用", isOn: $slgEnabled).labelsHidden().onChange(of: slgEnabled) { _, on in
                             if on { spectral = "off"; windowEnabled = false; guidance = "off" }
                         }.disabled(windowActive)
-                        TextField("4:1.0:0..3:0.5", text: $slgText).textFieldStyle(.roundedBorder).frame(maxWidth: 170).disabled(!slgEnabled)
+                        TextField("4:1.0:0..3:0.5", text: $slgText).textFieldStyle(SkyMSFieldStyle()).frame(maxWidth: 170).disabled(!slgEnabled)
                     }
                 }
                 CompactRow("采样器") {
                     FixedPicker(options: samplerOptions.map { ($0, $0) }, selection: $sampler, width: 200)
                 }
                 CompactRow("步数") {
-                    TextField("步数", value: $steps, format: .number).textFieldStyle(.roundedBorder).frame(width: 70)
+                    TextField("步数", value: $steps, format: .number).textFieldStyle(SkyMSFieldStyle()).frame(width: 70)
                 }
                 CompactRow("CFG") {
-                    TextField("CFG", value: $cfg, format: .number).textFieldStyle(.roundedBorder).frame(width: 70)
+                    TextField("CFG", value: $cfg, format: .number).textFieldStyle(SkyMSFieldStyle()).frame(width: 70)
                 }
                 CompactRow("Shift", help: "默认留空；Turbo 8 步一般用 6/3") {
-                    TextField("默认", text: $shift).textFieldStyle(.roundedBorder).frame(width: 90)
+                    TextField("默认", text: $shift).textFieldStyle(SkyMSFieldStyle()).frame(width: 90)
                 }
                 CompactRow("负向提示词") {
-                    TextField("可选", text: $negativePrompt).textFieldStyle(.roundedBorder).frame(maxWidth: 240)
+                    TextField("可选", text: $negativePrompt).textFieldStyle(SkyMSFieldStyle()).frame(maxWidth: 240)
                 }
                 CompactRow("Turbo 8 步 LoRA", help: "H3 FL2VA Turbo 8 步：自动使用 euler / CFG 1.0 / shift 6/3 与 8 步调度；仅 FL2VA 模式可用") {
                     HStack(spacing: 8) {
@@ -978,9 +978,9 @@ struct TelaView: View {
     private func pathPickRow(_ label: String, text: Binding<String>, types: [String], startDir: String, hint: String) -> some View {
         CompactRow(label, help: hint) {
             HStack(spacing: 6) {
-                TextField(hint, text: text).textFieldStyle(.roundedBorder).frame(maxWidth: 230)
-                Button("选择…") { if let p = pickFile(types: types, startDir: startDir) { text.wrappedValue = p } }
-                Button("清空") { text.wrappedValue = "" }.disabled(text.wrappedValue.isEmpty)
+                TextField(hint, text: text).textFieldStyle(SkyMSFieldStyle()).frame(maxWidth: 230)
+                SkyMSSecondaryButton(title: "选择…") { if let p = pickFile(types: types, startDir: startDir) { text.wrappedValue = p } }
+                SkyMSSecondaryButton(title: "清空") { text.wrappedValue = "" }.disabled(text.wrappedValue.isEmpty)
             }
         }
     }
@@ -1003,9 +1003,9 @@ struct TelaView: View {
                                 Toggle("反选", isOn: $maskInvert).labelsHidden()
                                 Text("反选").font(.caption).foregroundColor(.secondary).fixedSize()
                                 Text("扩张").font(.caption).foregroundColor(.secondary)
-                                TextField("0", value: $maskGrow, format: .number).textFieldStyle(.roundedBorder).frame(width: 46)
+                                TextField("0", value: $maskGrow, format: .number).textFieldStyle(SkyMSFieldStyle()).frame(width: 46)
                                 Text("羽化").font(.caption).foregroundColor(.secondary)
-                                TextField("12", value: $maskFeather, format: .number).textFieldStyle(.roundedBorder).frame(width: 46)
+                                TextField("12", value: $maskFeather, format: .number).textFieldStyle(SkyMSFieldStyle()).frame(width: 46)
                                 Text("px").font(.caption).foregroundColor(.secondary)
                             }
                         }
@@ -1030,8 +1030,8 @@ struct TelaView: View {
                 HStack(spacing: 8) {
                     Text("RefMod 预编码模块").font(.callout.weight(.medium))
                     Spacer(minLength: 8)
-                    Button("构建新 RefMod…") { showRefmodBuild = true }.disabled(running)
-                    Button("刷新") { loadAssets() }.controlSize(.small)
+                    SkyMSSecondaryButton(title: "构建新 RefMod…") { showRefmodBuild = true }.disabled(running)
+                    SkyMSSecondaryButton(title: "刷新") { loadAssets() }.controlSize(.small)
                 }
                 if assetRefMods.isEmpty {
                     Text("还没有 RefMod。把常用角色 / 风格图打包成 RefMod 后可跨任务复用（保存到模型目录 refmods/）。")
@@ -1050,10 +1050,10 @@ struct TelaView: View {
                             Spacer(minLength: 8)
                             Text("强度").font(.caption).foregroundColor(.secondary)
                             TextField("1.0", value: Binding(get: { refmodStrength[nm] ?? 1.0 }, set: { refmodStrength[nm] = $0 }), format: .number)
-                                .textFieldStyle(.roundedBorder).frame(width: 52).disabled(!selectedRefMods.contains(nm))
+                                .textFieldStyle(SkyMSFieldStyle()).frame(width: 52).disabled(!selectedRefMods.contains(nm))
                             Text("份数").font(.caption).foregroundColor(.secondary)
                             TextField("1", value: Binding(get: { refmodCopies[nm] ?? 1 }, set: { refmodCopies[nm] = $0 }), format: .number)
-                                .textFieldStyle(.roundedBorder).frame(width: 42).disabled(!selectedRefMods.contains(nm))
+                                .textFieldStyle(SkyMSFieldStyle()).frame(width: 42).disabled(!selectedRefMods.contains(nm))
                         }
                         .padding(.horizontal, 8).padding(.vertical, 3)
                         .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.04)))
@@ -1084,7 +1084,7 @@ struct TelaView: View {
                             Spacer(minLength: 8)
                             Text("强度").font(.caption).foregroundColor(.secondary)
                             TextField("1.0", value: Binding(get: { dialStrength[rel] ?? 1.0 }, set: { dialStrength[rel] = $0 }), format: .number)
-                                .textFieldStyle(.roundedBorder).frame(width: 52).disabled(!selectedDials.contains(rel))
+                                .textFieldStyle(SkyMSFieldStyle()).frame(width: 52).disabled(!selectedDials.contains(rel))
                             Toggle("Hold", isOn: Binding(get: { dialHold[rel] ?? false }, set: { dialHold[rel] = $0 }))
                                 .disabled(!selectedDials.contains(rel))
                         }
@@ -1126,7 +1126,7 @@ struct TelaView: View {
                             Spacer(minLength: 8)
                             Text("强度").font(.caption).foregroundColor(.secondary)
                             TextField("1.0", value: Binding(get: { loraStrength[rel] ?? 1.0 }, set: { loraStrength[rel] = $0 }), format: .number)
-                                .textFieldStyle(.roundedBorder).frame(width: 52).disabled(!selectedLoras.contains(rel))
+                                .textFieldStyle(SkyMSFieldStyle()).frame(width: 52).disabled(!selectedLoras.contains(rel))
                                 .help("0–2，默认 1.0；与 Turbo 8 步同一文件时自动去重")
                         }
                         .padding(.horizontal, 8).padding(.vertical, 3)
@@ -1161,16 +1161,16 @@ struct TelaView: View {
                         }
                         CompactRow("放大倍率") {
                             HStack(spacing: 6) {
-                                TextField("1.5", value: $latentScale, format: .number).textFieldStyle(.roundedBorder).frame(width: 58)
+                                TextField("1.5", value: $latentScale, format: .number).textFieldStyle(SkyMSFieldStyle()).frame(width: 58)
                                 Text("×").foregroundColor(.secondary)
                             }
                         }
                         if latentMode == "split" {
                             CompactRow("分段步数（S1 + S2）") {
                                 HStack(spacing: 6) {
-                                    TextField("6", value: $latentS1, format: .number).textFieldStyle(.roundedBorder).frame(width: 50)
+                                    TextField("6", value: $latentS1, format: .number).textFieldStyle(SkyMSFieldStyle()).frame(width: 50)
                                     Text("+").foregroundColor(.secondary)
-                                    TextField("2", value: $latentS2, format: .number).textFieldStyle(.roundedBorder).frame(width: 50)
+                                    TextField("2", value: $latentS2, format: .number).textFieldStyle(SkyMSFieldStyle()).frame(width: 50)
                                     Text("总步数自动覆盖").font(.caption).foregroundColor(.secondary)
                                 }
                             }
@@ -1207,7 +1207,7 @@ struct TelaView: View {
                     }
                 }
                 Spacer(minLength: 8)
-                Button(generatingDepth ? "正在生成深度图…" : "用 Depth-Anything-V2 生成白模") {
+                SkyMSSecondaryButton(title: generatingDepth ? "正在生成深度图…" : "用 Depth-Anything-V2 生成白模") {
                     generateDepth()
                 }
                 .disabled(generatingDepth || running || !(store.models["depth"] as? Bool ?? false))
@@ -1216,20 +1216,20 @@ struct TelaView: View {
             TwoCol {
                 CompactRow("控制图 / 深度图") {
                     HStack(spacing: 6) {
-                        TextField("PNG / JPG / MP4", text: $controlPath).textFieldStyle(.roundedBorder).frame(maxWidth: 230)
-                        Button("选择…") {
+                        TextField("PNG / JPG / MP4", text: $controlPath).textFieldStyle(SkyMSFieldStyle()).frame(maxWidth: 230)
+                        SkyMSSecondaryButton(title: "选择…") {
                             if let p = pickFile(types: ["png", "jpg", "jpeg", "webp", "mp4", "mov"], startDir: WORKSPACE + "/input") { controlPath = p }
                         }
                     }
                 }
                 CompactRow("控制强度") {
-                    TextField("1.0", value: $controlStrength, format: .number).textFieldStyle(.roundedBorder).frame(width: 70)
+                    TextField("1.0", value: $controlStrength, format: .number).textFieldStyle(SkyMSFieldStyle()).frame(width: 70)
                 }
                 CompactRow("开始步（0–1）") {
-                    TextField("0.0", value: $controlStart, format: .number).textFieldStyle(.roundedBorder).frame(width: 70)
+                    TextField("0.0", value: $controlStart, format: .number).textFieldStyle(SkyMSFieldStyle()).frame(width: 70)
                 }
                 CompactRow("结束步（0–1）") {
-                    TextField("0.75", value: $controlEnd, format: .number).textFieldStyle(.roundedBorder).frame(width: 70)
+                    TextField("0.75", value: $controlEnd, format: .number).textFieldStyle(SkyMSFieldStyle()).frame(width: 70)
                 }
             }
             Text("需要模型管理下载 H3 Fun ControlNet-Union 2.0（INT8）与 Depth-Anything-V2 Small；ControlNet 仅支持单窗口渲染，不能与窗口采样 / LiteCa / Spectral / SLG / 阶段引导同时启用。")
@@ -1265,7 +1265,7 @@ struct TelaView: View {
                     .font(.caption).foregroundColor(.secondary)
                 Spacer(minLength: 8)
                 FixedPicker(options: historyFilterOptions, selection: $historyFilter, width: 110)
-                Button("打开输出目录") {
+                SkyMSSecondaryButton(title: "打开输出目录") {
                     let d = store.outputDir
                     try? FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true)
                     NSWorkspace.shared.open(URL(fileURLWithPath: d))
@@ -1354,10 +1354,10 @@ struct TelaView: View {
     @ViewBuilder
     private func historyMenu(_ item: [String: Any]) -> some View {
         if (item["mode"] as? String) != "img" && (item["mode"] as? String) != "upscale" {
-            Button("续写（Extend）") { prepareExtend(item) }
-            Button("配音（Dub）") { prepareDub(item) }
+            SkyMSSecondaryButton(title: "续写（Extend）") { prepareExtend(item) }
+            SkyMSSecondaryButton(title: "配音（Dub）") { prepareDub(item) }
         }
-        Button("超分（Upscale）…") {
+        SkyMSSecondaryButton(title: "超分（Upscale）…") {
             let out = item["output"] as? String ?? ""
             guard !out.isEmpty, FileManager.default.fileExists(atPath: out) else { return }
             upscalePath = out
@@ -1365,14 +1365,14 @@ struct TelaView: View {
             showUpscale = true
         }
         let fav = item["favorite"] as? Bool ?? false
-        Button(fav ? "取消收藏" : "收藏") {
+        SkyMSSecondaryButton(title: fav ? "取消收藏" : "收藏") {
             if let hid = item["id"] as? String { store.setFavorite(hid, favorite: !fav) }
         }
-        Button("复用参数") { applySettings(item) }
+        SkyMSSecondaryButton(title: "复用参数") { applySettings(item) }
         Divider()
         let out = item["output"] as? String ?? ""
-        Button(out.lowercased().hasSuffix(".png") ? "打开图片" : "打开视频") { if !out.isEmpty, FileManager.default.fileExists(atPath: out) { NSWorkspace.shared.open(URL(fileURLWithPath: out)) } }
-        Button("在访达中显示") { revealInFinder(out) }
+        SkyMSSecondaryButton(title: out.lowercased().hasSuffix(".png") ? "打开图片" : "打开视频") { if !out.isEmpty, FileManager.default.fileExists(atPath: out) { NSWorkspace.shared.open(URL(fileURLWithPath: out)) } }
+        SkyMSSecondaryButton(title: "在访达中显示") { revealInFinder(out) }
         Divider()
         Button("删除记录与视频文件", role: .destructive) {
             if let hid = item["id"] as? String { store.deleteHistory(hid, deleteFile: true) }
@@ -1388,7 +1388,7 @@ struct TelaView: View {
                     .font(.caption).foregroundColor(.secondary)
                 Spacer(minLength: 8)
                 if store.doctorLoading { ProgressView().controlSize(.small) }
-                Button("检查环境") { store.runDoctor() }.disabled(store.doctorLoading || !store.runtimeInstalled)
+                SkyMSSecondaryButton(title: "检查环境") { store.runDoctor() }.disabled(store.doctorLoading || !store.runtimeInstalled)
             }
             if !store.doctorError.isEmpty {
                 Text(store.doctorError).font(.caption).foregroundColor(.red).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
@@ -1908,11 +1908,11 @@ struct TelaView: View {
                     .controlSize(.small)
                     .disabled(!store.ready || !store.coreReady || running || generatingDepth)
                 if queuedCount > 0 && !queueWorkerAlive {
-                    Button("继续队列") { resumeQueue() }.controlSize(.small)
+                    SkyMSSecondaryButton(title: "继续队列") { resumeQueue() }.controlSize(.small)
                 }
-                if queueRunning { Button("取消当前") { cancelCurrentQueue() }.controlSize(.small) }
+                if queueRunning { SkyMSSecondaryButton(title: "取消当前") { cancelCurrentQueue() }.controlSize(.small) }
                 if queueItems.contains(where: { let s = $0["status"] as? String ?? ""; return s == "done" || s == "failed" || s == "cancelled" }) {
-                    Button("清空已结束记录") { clearFinishedQueue() }.controlSize(.small)
+                    SkyMSSecondaryButton(title: "清空已结束记录") { clearFinishedQueue() }.controlSize(.small)
                 }
                 Spacer(minLength: 0)
                 if queueWorkerAlive {
@@ -1953,14 +1953,14 @@ struct TelaView: View {
                             }
                             Spacer(minLength: 6)
                             if st == "queued" {
-                                Button("取消") { cancelQueue(id: id) }.controlSize(.small)
+                                SkyMSSecondaryButton(title: "取消") { cancelQueue(id: id) }.controlSize(.small)
                             } else if st == "running" {
-                                Button("取消") { cancelQueue(id: id) }.controlSize(.small)
+                                SkyMSSecondaryButton(title: "取消") { cancelQueue(id: id) }.controlSize(.small)
                             } else {
                                 if st == "done" && !out.isEmpty {
-                                    Button("预览") { previewPath = out }.controlSize(.small)
+                                    SkyMSSecondaryButton(title: "预览") { previewPath = out }.controlSize(.small)
                                 }
-                                Button("移除") { removeQueue(id: id) }.controlSize(.small)
+                                SkyMSSecondaryButton(title: "移除") { removeQueue(id: id) }.controlSize(.small)
                             }
                         }
                         .padding(.horizontal, 8).padding(.vertical, 4)

@@ -32,14 +32,14 @@ struct TelaRefModBuildSheet: View {
             HStack {
                 Text("构建 RefMod 预编码模块").font(.title3.weight(.semibold))
                 Spacer()
-                Button("关闭") { dismiss() }.disabled(building)
+                SkyMSSecondaryButton(title: "关闭") { dismiss() }.disabled(building)
             }
             Text("把常用角色图 / 风格图 / 视频片段预编码成 RefMod（.safetensors），渲染时作为 --refmod 复用，省去每次重复编码。")
                 .font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
 
             HStack(spacing: 8) {
                 Text("名称").font(.callout).foregroundColor(.secondary).frame(width: 68, alignment: .leading)
-                TextField("英文 / 数字 / 下划线，如 dama_v1", text: $name).textFieldStyle(.roundedBorder).disabled(building)
+                TextField("英文 / 数字 / 下划线，如 dama_v1", text: $name).textFieldStyle(SkyMSFieldStyle()).disabled(building)
             }
             HStack(spacing: 8) {
                 Text("概念类型").font(.callout).foregroundColor(.secondary).frame(width: 68, alignment: .leading)
@@ -53,27 +53,27 @@ struct TelaRefModBuildSheet: View {
             }
             HStack(spacing: 8) {
                 Text("描述").font(.callout).foregroundColor(.secondary).frame(width: 68, alignment: .leading)
-                TextField("可选：给这个 RefMod 写一句说明", text: $desc).textFieldStyle(.roundedBorder).disabled(building)
+                TextField("可选：给这个 RefMod 写一句说明", text: $desc).textFieldStyle(SkyMSFieldStyle()).disabled(building)
                 Text("音频上限").font(.callout).foregroundColor(.secondary)
-                TextField("30", value: $maxSeconds, format: .number).textFieldStyle(.roundedBorder).frame(width: 52).disabled(building)
+                TextField("30", value: $maxSeconds, format: .number).textFieldStyle(SkyMSFieldStyle()).frame(width: 52).disabled(building)
                 Text("秒").font(.caption).foregroundColor(.secondary)
             }
 
             HStack(spacing: 8) {
                 Text("素材（\(refs.count)）").font(.callout).foregroundColor(.secondary).frame(width: 68, alignment: .leading)
-                Button("添加图片…") {
+                SkyMSSecondaryButton(title: "添加图片…") {
                     let p = pickFiles(types: ["png", "jpg", "jpeg", "webp"], startDir: WORKSPACE + "/input")
                     if !p.isEmpty { refs.append(contentsOf: p) }
                 }.disabled(building)
-                Button("添加视频…") {
+                SkyMSSecondaryButton(title: "添加视频…") {
                     let p = pickFiles(types: ["mp4", "mov", "mkv", "webm", "m4v"], startDir: WORKSPACE + "/input")
                     if !p.isEmpty { refs.append(contentsOf: p) }
                 }.disabled(building)
-                Button("添加音频…") {
+                SkyMSSecondaryButton(title: "添加音频…") {
                     let p = pickFiles(types: ["wav", "mp3", "flac", "ogg", "m4a"], startDir: WORKSPACE + "/input")
                     if !p.isEmpty { refs.append(contentsOf: p) }
                 }.disabled(building)
-                Button("清空") { refs.removeAll() }.disabled(building || refs.isEmpty)
+                SkyMSSecondaryButton(title: "清空") { refs.removeAll() }.disabled(building || refs.isEmpty)
                 Spacer(minLength: 0)
             }
             if !refs.isEmpty {
@@ -84,7 +84,7 @@ struct TelaRefModBuildSheet: View {
                                 Image(systemName: "link").font(.caption).foregroundColor(.secondary)
                                 Text(r).font(.caption).lineLimit(1).truncationMode(.middle)
                                 Spacer(minLength: 8)
-                                Button("移除") { if idx < refs.count { refs.remove(at: idx) } }.controlSize(.small).disabled(building)
+                                SkyMSSecondaryButton(title: "移除") { if idx < refs.count { refs.remove(at: idx) } }.controlSize(.small).disabled(building)
                             }
                             .padding(.horizontal, 8).padding(.vertical, 3)
                             .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.04)))
@@ -112,8 +112,8 @@ struct TelaRefModBuildSheet: View {
 
             HStack {
                 Spacer()
-                Button("取消") { dismiss() }.disabled(building)
-                Button(building ? "正在构建…" : "开始构建") { build() }
+                SkyMSSecondaryButton(title: "取消") { dismiss() }.disabled(building)
+                Button(building ? "正在构建…" : "开始构建") { build() }.buttonStyle(SkyMSPrimaryButtonStyle()).disabled(building)
                     .buttonStyle(SkyMSPrimaryButtonStyle())
                     .disabled(building || name.trimmingCharacters(in: .whitespaces).isEmpty || refs.isEmpty)
             }
@@ -177,7 +177,7 @@ struct TelaUpscaleSheet: View {
             HStack {
                 Text("像素超分 / 放大").font(.title3.weight(.semibold))
                 Spacer()
-                Button("关闭") { dismiss() }.disabled(running)
+                SkyMSSecondaryButton(title: "关闭") { dismiss() }.disabled(running)
             }
             Text("源文件：\((src as NSString).lastPathComponent)")
                 .font(.callout).lineLimit(1).truncationMode(.middle)
@@ -222,14 +222,14 @@ struct TelaUpscaleSheet: View {
                     Image(systemName: "checkmark.circle.fill").foregroundColor(.green)
                     Text("输出：\((output as NSString).lastPathComponent)").font(.caption).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 8)
-                    Button("打开") { NSWorkspace.shared.open(URL(fileURLWithPath: output)) }
-                    Button("在访达中显示") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: output)]) }
+                    SkyMSSecondaryButton(title: "打开") { NSWorkspace.shared.open(URL(fileURLWithPath: output)) }
+                    SkyMSSecondaryButton(title: "在访达中显示") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: output)]) }
                 }
             }
             HStack {
                 Spacer()
-                Button("取消") { dismiss() }.disabled(running)
-                Button(running ? "超分中…" : "开始超分") { start() }
+                SkyMSSecondaryButton(title: "取消") { dismiss() }.disabled(running)
+                Button(running ? "超分中…" : "开始超分") { start() }.buttonStyle(SkyMSPrimaryButtonStyle()).disabled(running)
                     .buttonStyle(SkyMSPrimaryButtonStyle())
                     .disabled(running || upscaler.isEmpty)
             }

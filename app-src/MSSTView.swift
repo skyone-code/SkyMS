@@ -107,18 +107,18 @@ struct MSSTView: View {
                     VStack(spacing: 10) {
                         SectionBox("输入与输出") {
                         CompactRow("输入音频/文件夹") {
-                            TextField("选择待分离的歌曲文件夹或单个音频文件", text: $input).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 360)
-                            Button("文件…") { if let p = pickFile(startDir: MSST_INPUT_DIR) { input = p } }.fixedSize()
-                            Button("文件夹…") { if let p = pickFolder(startDir: MSST_INPUT_DIR) { input = p } }.fixedSize()
+                            TextField("选择待分离的歌曲文件夹或单个音频文件", text: $input).textFieldStyle(SkyMSFieldStyle()).frame(minWidth: 140, maxWidth: 360)
+                            SkyMSSecondaryButton(title: "文件…") { if let p = pickFile(startDir: MSST_INPUT_DIR) { input = p } }.fixedSize()
+                            SkyMSSecondaryButton(title: "文件夹…") { if let p = pickFolder(startDir: MSST_INPUT_DIR) { input = p } }.fixedSize()
                         }
                         CompactRow("输出根目录") {
                             VStack(alignment: .leading, spacing: 3) {
                                 HStack(spacing: 8) {
-                                    TextField(MSST_OUTPUT_DIR, text: $storeRoot).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 360)
-                                    Button("选择文件夹…") { if let p = pickFolder(startDir: storeRootResolved) { storeRoot = p } }.fixedSize()
-                                    Button("在访达打开") { NSWorkspace.shared.open(outputRootURL) }.fixedSize()
+                                    TextField(MSST_OUTPUT_DIR, text: $storeRoot).textFieldStyle(SkyMSFieldStyle()).frame(minWidth: 140, maxWidth: 360)
+                                    SkyMSSecondaryButton(title: "选择文件夹…") { if let p = pickFolder(startDir: storeRootResolved) { storeRoot = p } }.fixedSize()
+                                    SkyMSSecondaryButton(title: "在访达打开") { NSWorkspace.shared.open(outputRootURL) }.fixedSize()
                                     if !rootIsDefault {
-                                        Button("恢复默认") { storeRoot = MSST_OUTPUT_DIR }.fixedSize()
+                                        SkyMSSecondaryButton(title: "恢复默认") { storeRoot = MSST_OUTPUT_DIR }.fixedSize()
                                     }
                                 }
                                 Text(rootIsDefault ? "默认：~/SkyMS/output/separation" : "当前目录下生成四级子目录")
@@ -126,9 +126,9 @@ struct MSSTView: View {
                             }
                         }
                         CompactRow("推理选项") {
-                            Toggle("快速推理", isOn: $fast).toggleStyle(.checkbox)
-                            Toggle("TTA 测试时增强", isOn: $tta).toggleStyle(.checkbox)
-                            Toggle("强制 CPU 推理", isOn: $cpu).toggleStyle(.checkbox)
+                            Toggle("快速推理", isOn: $fast).toggleStyle(SkyMSLookSwitchStyle())
+                            Toggle("TTA 测试时增强", isOn: $tta).toggleStyle(SkyMSLookSwitchStyle())
+                            Toggle("强制 CPU 推理", isOn: $cpu).toggleStyle(SkyMSLookSwitchStyle())
                             if !presetMsg.isEmpty { Text(presetMsg).font(.caption).foregroundColor(.secondary) }
                         }
                     }
@@ -158,9 +158,9 @@ struct MSSTView: View {
                         Divider()
                         HStack(spacing: 8) {
                             Text("预设与编辑").font(.callout).foregroundColor(.secondary).frame(width: 128, alignment: .leading)
-                            Button("配置编辑器…") { showEditor = true }
-                            Button("加载预设…") { loadPreset() }
-                            Button("保存预设…") { savePreset() }
+                            SkyMSSecondaryButton(title: "配置编辑器…") { showEditor = true }
+                            SkyMSSecondaryButton(title: "加载预设…") { loadPreset() }
+                            SkyMSSecondaryButton(title: "保存预设…") { savePreset() }
                             Spacer(minLength: 8)
                         }
                         Divider()
@@ -168,9 +168,9 @@ struct MSSTView: View {
                             Text("恢复默认会重置输出目录、推理选项与四级模型槽位")
                                 .font(.caption).foregroundColor(.secondary)
                             Spacer(minLength: 8)
-                            Button("恢复默认参数") { resetDefaults() }
+                            SkyMSSecondaryButton(title: "恢复默认参数") { resetDefaults() }
                                 .help("恢复 MSST / PyMSS 默认参数并清除记忆")
-                            Button("归档结果") {
+                            SkyMSSecondaryButton(title: "归档结果") {
                                 backend.run("./SkyMS-Python", [ROOT + "/app-src/msst_bridge.py", "archive", bridgeJSON(["store_root": storeRootResolved, "archive_dir": MSST_ARCHIVE_DIR])])
                             }.disabled(backend.running)
                         }
@@ -180,21 +180,21 @@ struct MSSTView: View {
                     VStack(spacing: 10) {
                         SectionBox("输入与输出") {
                             CompactRow("输入音频/文件夹") {
-                                TextField("选择待分离的歌曲文件夹或单个音频文件", text: $pymssInput).textFieldStyle(.roundedBorder).frame(width: 340)
-                                Button("文件…") { if let p = pickFile(startDir: MSST_INPUT_DIR) { pymssInput = p } }.fixedSize()
-                                Button("文件夹…") { if let p = pickFolder(startDir: MSST_INPUT_DIR) { pymssInput = p } }.fixedSize()
-                                Button("音源…") { appState.tab = 5 }.fixedSize()
+                                TextField("选择待分离的歌曲文件夹或单个音频文件", text: $pymssInput).textFieldStyle(SkyMSFieldStyle()).frame(width: 340)
+                                SkyMSSecondaryButton(title: "文件…") { if let p = pickFile(startDir: MSST_INPUT_DIR) { pymssInput = p } }.fixedSize()
+                                SkyMSSecondaryButton(title: "文件夹…") { if let p = pickFolder(startDir: MSST_INPUT_DIR) { pymssInput = p } }.fixedSize()
+                                SkyMSSecondaryButton(title: "音源…") { appState.tab = 5 }.fixedSize()
                             }
                             CompactRow("输出目录") {
-                                TextField("", text: $pymssOut).textFieldStyle(.roundedBorder).frame(width: 340)
-                                Button("选择文件夹…") { if let p = pickFolder(startDir: MSST_OUTPUT_DIR) { pymssOut = p } }.fixedSize()
-                                Button("在访达打开") { NSWorkspace.shared.open(pymssOutURL) }.fixedSize()
+                                TextField("", text: $pymssOut).textFieldStyle(SkyMSFieldStyle()).frame(width: 340)
+                                SkyMSSecondaryButton(title: "选择文件夹…") { if let p = pickFolder(startDir: MSST_OUTPUT_DIR) { pymssOut = p } }.fixedSize()
+                                SkyMSSecondaryButton(title: "在访达打开") { NSWorkspace.shared.open(pymssOutURL) }.fixedSize()
                                 if !pymssLastDir.isEmpty { OpenPathButton(path: pymssLastDir, title: "上次输出") }
-                                Button("恢复默认") { pymssOut = MSST_PYMSS_OUTPUT_DIR }.disabled(pymssOutDefault).fixedSize()
+                                SkyMSSecondaryButton(title: "恢复默认") { pymssOut = MSST_PYMSS_OUTPUT_DIR }.disabled(pymssOutDefault).fixedSize()
                             }
                             CompactRow("推理选项") {
-                                Toggle("快速配置", isOn: $pymssFast).toggleStyle(.checkbox)
-                                Toggle("TTA 测试时增强", isOn: $pymssTTA).toggleStyle(.checkbox)
+                                Toggle("快速配置", isOn: $pymssFast).toggleStyle(SkyMSLookSwitchStyle())
+                                Toggle("TTA 测试时增强", isOn: $pymssTTA).toggleStyle(SkyMSLookSwitchStyle())
                                 Text("按歌曲名建立子目录保存全部分轨").font(.caption).foregroundColor(.secondary)
                             }
                         }
@@ -219,7 +219,7 @@ struct MSSTView: View {
                                 Text("恢复默认会重置 PyMSS 的输出目录、推理选项与分离模型")
                                     .font(.caption).foregroundColor(.secondary)
                                 Spacer(minLength: 8)
-                                Button("恢复默认参数") { resetDefaults() }
+                                SkyMSSecondaryButton(title: "恢复默认参数") { resetDefaults() }
                                     .help("恢复 MSST / PyMSS 默认参数并清除记忆")
                             }
                         }
@@ -379,9 +379,9 @@ struct ConfigEditorView: View {
                 ]
             ).padding(.horizontal, 16)
             HStack(spacing: 10) {
-                Button("添加模型…") { editingName = nil; showEdit = true }
-                Button("编辑选中…") { if let n = selected.first { editingName = n; showEdit = true } }.disabled(selected.count != 1)
-                Button("删除选中") { deleteSelected() }.disabled(selected.isEmpty)
+                SkyMSSecondaryButton(title: "添加模型…") { editingName = nil; showEdit = true }
+                SkyMSSecondaryButton(title: "编辑选中…") { if let n = selected.first { editingName = n; showEdit = true } }.disabled(selected.count != 1)
+                SkyMSSecondaryButton(title: "删除选中") { deleteSelected() }.disabled(selected.isEmpty)
                 Text("共 \(dict(for: cat).count) 个模型").font(.caption).foregroundColor(.secondary)
                 Spacer()
             }.padding(.horizontal, 16)
@@ -432,12 +432,12 @@ struct ModelEditSheet: View {
             TextRow(label: "模型名称/文件名", value: $name, placeholder: "放入 pretrain 的模型文件名", width: 380)
             TextRow(label: "中文简述", value: $desc, width: 380)
             FormRow("配置文件路径") {
-                TextField("", text: $config).textFieldStyle(.roundedBorder).frame(width: 320)
-                Button("选择…") { if let p = pickFile(types: ["yaml","yml"], startDir: ROOT + "/engines/msst/configs") { config = (p as NSString).lastPathComponent } }
+                TextField("", text: $config).textFieldStyle(SkyMSFieldStyle()).frame(width: 320)
+                SkyMSSecondaryButton(title: "选择…") { if let p = pickFile(types: ["yaml","yml"], startDir: ROOT + "/engines/msst/configs") { config = (p as NSString).lastPathComponent } }
             }
             FormRow("快速配置文件路径") {
-                TextField("", text: $fastConfig).textFieldStyle(.roundedBorder).frame(width: 320)
-                Button("选择…") { if let p = pickFile(types: ["yaml","yml"], startDir: ROOT + "/engines/msst/configs") { fastConfig = (p as NSString).lastPathComponent } }
+                TextField("", text: $fastConfig).textFieldStyle(SkyMSFieldStyle()).frame(width: 320)
+                SkyMSSecondaryButton(title: "选择…") { if let p = pickFile(types: ["yaml","yml"], startDir: ROOT + "/engines/msst/configs") { fastConfig = (p as NSString).lastPathComponent } }
             }
             FormRow("模型类型") {
                 Picker("", selection: $mtype) { ForEach(types, id: \.self) { Text($0) } }.labelsHidden().frame(width: 320)
@@ -446,7 +446,7 @@ struct ModelEditSheet: View {
             Spacer()
             HStack {
                 Spacer()
-                Button("取消") { dismiss() }
+                SkyMSSecondaryButton(title: "取消") { dismiss() }
                 Button("保存") { save(); dismiss() }.buttonStyle(SkyMSPrimaryButtonStyle()).keyboardShortcut(.defaultAction).disabled(name.isEmpty)
             }.padding(.horizontal, 16).padding(.bottom, 12)
         }

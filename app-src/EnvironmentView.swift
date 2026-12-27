@@ -21,14 +21,10 @@ struct EnvironmentView: View {
     @EnvironmentObject var store: ModelStore
     @State private var snapshot = EnvironmentSnapshot()
     @State private var loading = true
-    @State private var installing = false
-    @State private var installMessage = ""
+    @StateObject private var repair = EnvironmentRepair.shared
+    @State private var showRepairLog = false
     @State private var envTab = "base"
     @State private var showMirrorSheet = false
-
-    private let githubReleases = "https://github.com/skyone-code/nvidia-macos-driver-LAPQC71/releases"
-    private let giteeReleases = "https://gitee.com/skyone021396/nvidia-macos-driver-LAPQC71/releases"
-    private let pythonDownloads = "https://www.python.org/downloads/"
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -47,82 +43,28 @@ struct EnvironmentView: View {
                         if envTab == "base" {
                             SectionBox("运行环境") {
                                 EnvComponentRow(
-                                    title: "系统 Python 3.13",
-                                    subtitle: "Sky MS 推理运行时（仅支持 3.13.x）",
-                                    status: snapshot.pythonReady ? "已安装" : "未检测到",
-                                    ok: snapshot.pythonReady,
-                                    detail: snapshot.pythonReady
-                                        ? "\(snapshot.pythonVersion) · \(snapshot.pythonPath)"
-                                        : "未找到系统 Python 3.13",
-                                    actionTitle: snapshot.pythonReady ? nil : "官方下载页",
-                                    actionURL: snapshot.pythonReady ? nil : pythonDownloads
+                                    title: "Sky MS 运行环境",
+                                    subtitle: "Python 3.13 · CUDA 用户态 \(EnvironmentRepair.expectedUserlandVersion) · PyTorch \(EnvironmentRepair.expectedTorchVersion) · 引擎依赖",
+                                    status: repair.running ? "修复中" : (overallEnvironmentReady ? "已就绪" : "待修复"),
+                                    ok: overallEnvironmentReady,
+                                    detail: environmentSummary,
+                                    extraButtonTitle: repair.running ? "修复中…" : "一键修复环境",
+                                    extraButtonDisabled: repair.running,
+                                    extraAction: { repair.start() },
+                                    detailLineLimit: nil
                                 )
-                                Divider()
-                                EnvComponentRow(
-                                    title: "CUDA 用户态（NVK-CUDA sm_75）",
-                                    subtitle: "安装目录：/Library/SkyOneCode/cuda-sm75",
-                                    status: snapshot.cudaReady ? "已安装" : "未检测到",
-                                    ok: snapshot.cudaReady,
-                                    detail: snapshot.cudaReady ? "版本 \(snapshot.cudaVersion)" : "未找到 libcuda_nvk / VERSION",
-                                    folder: snapshot.cudaReady ? "/Library/SkyOneCode/cuda-sm75" : nil
-                                )
-                                Divider()
-                                EnvComponentRow(
-                                    title: "PyTorch（sm_75）",
-                                    subtitle: snapshot.torchReady && !snapshot.torchDir.isEmpty
-                                        ? "安装目录：\(snapshot.torchDir)"
-                                        : "安装目录：Python 3.13 site-packages",
-                                    status: snapshot.torchReady ? "已安装" : "未检测到",
-                                    ok: snapshot.torchReady,
-                                    detail: snapshot.torchReady ? snapshot.torchVersion : "未找到 torch 适配运行时",
-                                    folder: snapshot.torchReady && !snapshot.torchDir.isEmpty ? snapshot.torchDir : nil
-                                )
-                                Divider()
-                                EnvComponentRow(
-                                    title: "Sky MS 运行依赖",
-                                    subtitle: "工作区：\(WORKSPACE)/resources/runtime",
-                                    status: installing ? "安装中" : (snapshot.runtimeReady ? "已就绪" : "不完整"),
-                                    ok: snapshot.runtimeReady,
-                                    detail: installing ? (installMessage.isEmpty ? "正在创建虚拟环境并安装 Python 依赖…" : installMessage) : snapshot.runtimeDetail,
-                                    folder: snapshot.runtimeReady ? WORKSPACE + "/resources/runtime" : nil,
-                                    extraButtonTitle: "安装 / 修复依赖",
-                                    extraButtonDisabled: installing,
-                                    extraAction: { installRuntime() }
-                                )
-                                if installing {
-                                    ProgressView().controlSize(.small)
-                                } else if !installMessage.isEmpty {
-                                    Text(installMessage).font(.caption).foregroundColor(.secondary)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-                            }
-
-                            SectionBox("组件发布页") {
-                                VStack(alignment: .leading, spacing: 10) {
-                                    Text("CUDA 用户态与 PyTorch 适配包和 Sky CC「驱动组件」使用同一套发布仓库。这里只提供发布页入口，下载与安装请前往对应平台。")
-                                        .font(.callout)
-                                        .foregroundColor(.secondary)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                    ReleaseLinkRow(
-                                        platform: "GitHub",
-                                        repo: "skyone-code/nvidia-macos-driver-LAPQC71",
-                                        url: githubReleases
-                                    )
-                                    ReleaseLinkRow(
-                                        platform: "Gitee",
-                                        repo: "skyone021396/nvidia-macos-driver-LAPQC71",
-                                        url: giteeReleases
-                                    )
+                                if repair.running || repair.succeeded != nil {
+                                    RepairProgressCard(repair: repair, showLog: $showRepairLog)
                                 }
                             }
 
                             SectionBox("下载源与镜像") {
-                                VStack(alignment: .leading, spacing: 8) {
+                                VStack(alignment: .leading, spacing: 10) {
                                     Text("所有必装依赖按「自定义源 → 官方直链 → 固定镜像 → 配置的 HF / GitHub 镜像」自动回退；公共代理不保证长期可用，可在这里修改，配置保存在 ~/SkyMS/config/mirrors.json。")
-                                        .font(.caption)
-                                        .foregroundColor(.secondary)
+                                        .font(.system(size: 11.5))
+                                        .foregroundStyle(.secondary)
                                         .fixedSize(horizontal: false, vertical: true)
-                                    Button("编辑镜像设置…") { showMirrorSheet = true }
+                                    SkyMSSecondaryButton(title: "编辑镜像设置…", icon: "slider.horizontal.3") { showMirrorSheet = true }
                                 }
                             }
                         } else if envTab == "svc" {
@@ -155,6 +97,12 @@ struct EnvironmentView: View {
         .sheet(isPresented: $showMirrorSheet) {
             MirrorSettingsSheet()
         }
+        .onChange(of: repair.running) { _, isRunning in
+            if !isRunning { reload() }
+        }
+        .onChange(of: repair.succeeded) { _, succeeded in
+            if succeeded == false { showRepairLog = true }
+        }
         .onAppear {
             if let t = ProcessInfo.processInfo.environment["SKYMS_ENV_TAB"], ["base", "svc", "rvc", "tela"].contains(t) {
                 envTab = t
@@ -166,38 +114,36 @@ struct EnvironmentView: View {
         }
     }
 
-    private func installRuntime() {
-        if installing { return }
-        installing = true
-        installMessage = "正在创建虚拟环境并安装 Python 依赖，请保持网络连接…"
-        DispatchQueue.global().async {
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: "/bin/sh")
-            p.arguments = [ROOT + "/install-runtime.sh"]
-            var env = ProcessInfo.processInfo.environment
-            env["SKYMS_WORKSPACE"] = WORKSPACE
-            p.environment = env
-            let pipe = Pipe()
-            p.standardOutput = pipe
-            p.standardError = pipe
-            var ok = false
-            var output = ""
-            do {
-                try p.run()
-                let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                p.waitUntilExit()
-                output = String(data: data, encoding: .utf8) ?? ""
-                ok = p.terminationStatus == 0
-            } catch {
-                output = "启动安装脚本失败：\(error.localizedDescription)"
-            }
-            let tailLines = output.split(separator: "\n").suffix(6).joined(separator: "\n")
-            DispatchQueue.main.async {
-                installing = false
-                installMessage = ok ? "运行依赖安装完成，可重新进入页面确认状态" : "安装未完成：\n" + (tailLines.isEmpty ? "请检查网络或环境后重试" : tailLines)
-                reload()
-            }
+    private var overallEnvironmentReady: Bool {
+        snapshot.pythonReady && snapshot.cudaReady && snapshot.torchReady && snapshot.runtimeReady
+    }
+
+    private var environmentSummary: String {
+        if repair.running {
+            return repair.title.isEmpty ? "正在检查并修复运行环境…" : repair.title
         }
+        if overallEnvironmentReady {
+            return "Python、CUDA 用户态、PyTorch 与各引擎依赖均为指定版本。"
+        }
+
+        var missing: [String] = []
+        if !snapshot.pythonReady {
+            missing.append("未检测到 Python 3.13，请先安装 Python 3.13.x")
+        }
+        if !snapshot.cudaReady {
+            missing.append(snapshot.cudaVersion.isEmpty
+                ? "缺少 CUDA 用户态 \(EnvironmentRepair.expectedUserlandVersion)"
+                : "CUDA 用户态需为 \(EnvironmentRepair.expectedUserlandVersion)（当前 \(snapshot.cudaVersion)）")
+        }
+        if !snapshot.torchReady {
+            missing.append(snapshot.torchVersion.isEmpty
+                ? "缺少 cuda-torch \(EnvironmentRepair.expectedTorchVersion)"
+                : "cuda-torch 需为 \(EnvironmentRepair.expectedTorchVersion)（当前 \(snapshot.torchVersion)）")
+        }
+        if !snapshot.runtimeReady {
+            missing.append(snapshot.runtimeDetail.isEmpty ? "Python 引擎依赖不完整" : snapshot.runtimeDetail)
+        }
+        return missing.joined(separator: "\n")
     }
 
     private func reload() {
@@ -228,12 +174,12 @@ struct EnvironmentView: View {
         return nil
     }
 
-    private static func torchSitePackages() -> String? {
+    private static func torchSitePackages(python: String?) -> String? {
         let fm = FileManager.default
         var candidates: [String] = []
-        if let py = PythonRuntime.findPython313() {
+        if let python {
             let p = Process()
-            p.executableURL = URL(fileURLWithPath: py)
+            p.executableURL = URL(fileURLWithPath: python)
             p.arguments = ["-c", "import sysconfig; print(sysconfig.get_paths()['purelib'])"]
             let pipe = Pipe(); p.standardOutput = pipe; p.standardError = pipe
             if (try? p.run()) != nil {
@@ -277,19 +223,24 @@ struct EnvironmentView: View {
         }
 
         let cudaDir = "/Library/SkyOneCode/cuda-sm75"
+        let cudaVersion = readVersionLine(cudaDir + "/VERSION", key: "version")
         if fm.fileExists(atPath: cudaDir + "/lib/libcuda_nvk.dylib"),
-           fm.fileExists(atPath: cudaDir + "/VERSION") {
+           cudaVersion == EnvironmentRepair.expectedUserlandVersion {
             s.cudaReady = true
-            let ver = readVersionLine(cudaDir + "/VERSION", key: "version") ?? "未知"
-            s.cudaVersion = ver + " · NVK-CUDA sm_75"
+        }
+        if let cudaVersion {
+            s.cudaVersion = cudaVersion + " · NVK-CUDA sm_75"
         }
 
-        if let site = torchSitePackages() {
-            s.torchReady = true
+        let py = PythonRuntime.findPython313()
+        if let py, let site = torchSitePackages(python: py) {
             s.torchDir = site + "/torch"
-            let ver = readVersionLine(site + "/cuda_torch_runtime/VERSION", key: "version") ?? "未知"
+            let ver = readVersionLine(site + "/cuda_torch_runtime/VERSION", key: "version")
             let torch = readVersionLine(site + "/cuda_torch_runtime/VERSION", key: "torch") ?? ""
-            s.torchVersion = torch.isEmpty ? "版本 \(ver)" : "版本 \(ver) · torch \(torch)"
+            s.torchReady = ver == EnvironmentRepair.expectedTorchVersion
+            if let ver {
+                s.torchVersion = torch.isEmpty ? "版本 \(ver)" : "版本 \(ver) · torch \(torch)"
+            }
         }
 
         let msstSite = WORKSPACE + "/resources/runtime/msst-venv/lib/python3.13/site-packages"
@@ -301,12 +252,17 @@ struct EnvironmentView: View {
             && fm.fileExists(atPath: svcSite + "/av/__init__.py")
         let rvcOK = fm.fileExists(atPath: rvcSite + "/transformers/__init__.py")
             && fm.fileExists(atPath: rvcSite + "/sounddevice.py")
-        s.runtimeReady = msstOK && svcOK && rvcOK
-        var parts: [String] = []
-        parts.append(msstOK ? "msst-venv 已就绪" : "msst-venv 缺失")
-        parts.append(svcOK ? "svc-venv 已就绪" : "svc-venv 缺失")
-        parts.append(rvcOK ? "rvc-venv 已就绪" : "rvc-venv 缺失")
-        s.runtimeDetail = parts.joined(separator: " · ")
+        let markersOK = msstOK && svcOK && rvcOK
+        s.runtimeReady = EnvironmentRepair.pythonRuntimeReady()
+        if markersOK && !s.runtimeReady {
+            s.runtimeDetail = "Python 依赖版本基线需要校验或补齐"
+        } else {
+            var parts: [String] = []
+            parts.append(msstOK ? "msst-venv 已就绪" : "msst-venv 缺失")
+            parts.append(svcOK ? "svc-venv 已就绪" : "svc-venv 缺失")
+            parts.append(rvcOK ? "rvc-venv 已就绪" : "rvc-venv 缺失")
+            s.runtimeDetail = parts.joined(separator: " · ")
+        }
         return s
     }
 }
@@ -352,7 +308,7 @@ struct SVCDependencySections: View {
             if store.svcTrainPretrain.isEmpty && !store.svcTrainPretrainLoading {
                 HStack(spacing: 8) {
                     Text("读取训练底模清单失败").font(.caption).foregroundColor(.secondary)
-                    Button("重新检查") { store.loadSvcTrainPretrain() }
+                    SkyMSSecondaryButton(title: "重新检查") { store.loadSvcTrainPretrain() }
                 }
             }
             if !store.svcTrainPretrain.isEmpty {
@@ -396,9 +352,9 @@ struct SVCDependencySections: View {
                                     .frame(width: colSize, alignment: .leading)
                                 HStack(spacing: 4) {
                                     if !installed {
-                                        Button("下载") { downloadSvcTrainPretrain(id, name: name) }.disabled(store.busy)
+                                        SkyMSSecondaryButton(title: "下载") { downloadSvcTrainPretrain(id, name: name) }.disabled(store.busy)
                                     } else {
-                                        Button("访达") { reveal(path) }
+                                        SkyMSSecondaryButton(title: "访达") { reveal(path) }
                                     }
                                 }
                                 .font(.subheadline).controlSize(.small)
@@ -406,7 +362,7 @@ struct SVCDependencySections: View {
                             }
                             if store.downloadName == "trainpretrain:" + id && store.busy {
                                 HStack(spacing: 6) {
-                                    ProgressView(value: min(100, max(0, store.downloadPct)), total: 100).frame(width: 220)
+                                    SkyMSMiniBar(value: min(1, max(0, store.downloadPct / 100)), height: 6).frame(width: 220)
                                     Text(store.downloadLabel.isEmpty ? String(format: "%.0f%%", store.downloadPct) : store.downloadLabel)
                                         .font(.caption).foregroundColor(.secondary).lineLimit(1)
                                 }
@@ -449,7 +405,7 @@ struct SVCDependencySections: View {
             if store.svcPretrain.isEmpty && !store.svcPretrainLoading {
                 HStack(spacing: 8) {
                     Text("读取运行组件清单失败").font(.caption).foregroundColor(.secondary)
-                    Button("重新检查") { store.loadSvcPretrain() }
+                    SkyMSSecondaryButton(title: "重新检查") { store.loadSvcPretrain() }
                 }
             }
             if !store.svcPretrain.isEmpty {
@@ -493,9 +449,9 @@ struct SVCDependencySections: View {
                                     .frame(width: colSize, alignment: .leading)
                                 HStack(spacing: 4) {
                                     if !installed {
-                                        Button("下载") { downloadSvcPretrain(id, name: name) }.disabled(store.busy)
+                                        SkyMSSecondaryButton(title: "下载") { downloadSvcPretrain(id, name: name) }.disabled(store.busy)
                                     } else {
-                                        Button("访达") { reveal(path) }
+                                        SkyMSSecondaryButton(title: "访达") { reveal(path) }
                                     }
                                 }
                                 .font(.subheadline).controlSize(.small)
@@ -503,7 +459,7 @@ struct SVCDependencySections: View {
                             }
                             if store.downloadName == "pretrain:" + id && store.busy {
                                 HStack(spacing: 6) {
-                                    ProgressView(value: min(100, max(0, store.downloadPct)), total: 100).frame(width: 220)
+                                    SkyMSMiniBar(value: min(1, max(0, store.downloadPct / 100)), height: 6).frame(width: 220)
                                     Text(store.downloadLabel.isEmpty ? String(format: "%.0f%%", store.downloadPct) : store.downloadLabel)
                                         .font(.caption).foregroundColor(.secondary).lineLimit(1)
                                 }
@@ -568,6 +524,85 @@ struct SVCDependencySections: View {
     }
 }
 
+struct RepairProgressCard: View {
+    @ObservedObject var repair: EnvironmentRepair
+    @Binding var showLog: Bool
+
+    private var statusColor: Color {
+        if repair.succeeded == true { return .green }
+        if repair.succeeded == false { return .red }
+        return SkyMSTheme.accent
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(statusColor.opacity(0.14))
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(statusColor.opacity(0.26), lineWidth: 0.7)
+                    if repair.running && repair.fraction == nil {
+                        ProgressView().controlSize(.small).scaleEffect(0.72)
+                    } else {
+                        Image(systemName: repair.succeeded == true ? "checkmark" : (repair.succeeded == false ? "xmark" : "arrow.down.circle.fill"))
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(statusColor)
+                    }
+                }
+                .frame(width: 28, height: 28)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(repair.title.isEmpty ? "正在检查并修复运行环境…" : repair.title)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !repair.detail.isEmpty {
+                        Text(repair.detail)
+                            .font(.system(size: 11))
+                            .foregroundStyle(repair.succeeded == false ? Color.red : Color.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .lineLimit(3)
+                    }
+                }
+
+                Spacer(minLength: 8)
+
+                if let fraction = repair.fraction {
+                    SkyMSChip(text: "\(Int((fraction * 100).rounded()))%",
+                              color: statusColor,
+                              filled: repair.running)
+                }
+                if !repair.running {
+                    SkyMSSecondaryButton(title: "关闭") { repair.dismissResult() }
+                }
+            }
+
+            if let fraction = repair.fraction {
+                SkyMSMiniBar(value: fraction, color: statusColor, height: 6)
+            }
+
+            if !repair.logText.isEmpty {
+                DisclosureGroup(isExpanded: $showLog) {
+                    ScrollView {
+                        Text(repair.logText)
+                            .font(.system(size: 10, design: .monospaced))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .textSelection(.enabled)
+                    }
+                    .frame(height: 132)
+                    .padding(8)
+                } label: {
+                    Text("安装日志")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(12)
+        .skyMSInnerPanel()
+    }
+}
+
 struct EnvComponentRow: View {
     let title: String
     let subtitle: String
@@ -580,42 +615,57 @@ struct EnvComponentRow: View {
     var extraButtonTitle: String? = nil
     var extraButtonDisabled: Bool = false
     var extraAction: (() -> Void)? = nil
+    var detailLineLimit: Int? = 2
+
+    private var statusColor: Color { ok ? .green : .orange }
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
-            Circle()
-                .fill(ok ? Color.green : Color.orange)
-                .frame(width: 8, height: 8)
+            ZStack {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(statusColor.opacity(0.14))
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(statusColor.opacity(0.26), lineWidth: 0.7)
+                Image(systemName: ok ? "checkmark" : "exclamationmark.triangle.fill")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(statusColor)
+            }
+            .frame(width: 28, height: 28)
+
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
-                    Text(title).font(.body.weight(.semibold))
-                    Text(status)
-                        .font(.caption.weight(.medium))
-                        .foregroundColor(ok ? .green : .orange)
-                        .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(Capsule().fill((ok ? Color.green : Color.orange).opacity(0.12)))
+                    Text(title)
+                        .font(.system(size: 13, weight: .semibold))
+                    SkyMSChip(text: status, color: statusColor)
                 }
-                Text(subtitle).font(.caption).foregroundColor(.secondary)
+                Text(subtitle)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
                 if !detail.isEmpty {
-                    Text(detail).font(.caption).foregroundColor(.secondary)
-                        .lineLimit(2)
+                    Text(detail)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(detailLineLimit)
+                        .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
                 }
             }
             Spacer(minLength: 12)
             if let t = actionTitle, let u = actionURL, let url = URL(string: u) {
-                Button(t) { NSWorkspace.shared.open(url) }
+                SkyMSSecondaryButton(title: t) { NSWorkspace.shared.open(url) }
             }
             if let t = extraButtonTitle, let act = extraAction {
-                Button(t) { act() }
+                SkyMSSecondaryButton(title: t) { act() }
+                    .buttonStyle(SkyMSPrimaryButtonStyle())
                     .disabled(extraButtonDisabled)
             }
             if let folder = folder {
                 OpenPathButton(path: folder, title: "在访达打开")
             }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 4)
     }
 }
 
@@ -634,13 +684,12 @@ struct ReleaseLinkRow: View {
                 .foregroundColor(.secondary)
                 .textSelection(.enabled)
             Spacer()
-            Button("打开发布页") {
+            SkyMSSecondaryButton(title: "打开发布页") {
                 if let u = URL(string: url) { NSWorkspace.shared.open(u) }
             }
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .controlBackgroundColor)))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.gray.opacity(0.18), lineWidth: 1))
+        .skyMSInnerPanel(radius: 10)
     }
 }
 
@@ -660,7 +709,7 @@ struct RVCDependencySection: View {
                 Text("状态").font(.caption).foregroundColor(.secondary).frame(width: colStatus, alignment: .leading)
                 Text("大小").font(.caption).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
                 Text("操作").font(.caption).foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: .leading)
-                Button("重新检查") { store.loadRVCAssets() }.disabled(store.rvcAssetsLoading)
+                SkyMSSecondaryButton(title: "重新检查") { store.loadRVCAssets() }.disabled(store.rvcAssetsLoading)
             }.padding(.horizontal, 4)
             Divider()
             if store.rvcAssets.isEmpty {
@@ -693,11 +742,11 @@ struct RVCDependencySection: View {
                             Text("已就绪").font(.caption).foregroundColor(.secondary)
                         } else if store.downloadName == "rvcasset:" + id && store.busy {
                             HStack(spacing: 6) {
-                                ProgressView(value: min(100, max(0, store.downloadPct)), total: 100).frame(width: 120)
+                                SkyMSMiniBar(value: min(1, max(0, store.downloadPct / 100)), height: 6).frame(width: 120)
                                 Text(store.downloadLabel.isEmpty ? "下载中…" : store.downloadLabel).font(.caption).foregroundColor(.secondary).lineLimit(1)
                             }
                         } else {
-                            Button("从云端下载") { store.downloadRVCAsset(id) }.disabled(store.busy)
+                            SkyMSSecondaryButton(title: "从云端下载") { store.downloadRVCAsset(id) }.disabled(store.busy)
                         }
                     }
                     .padding(.vertical, 6).padding(.horizontal, 4)
@@ -726,7 +775,7 @@ struct RVCTrainingDependencySection: View {
                 Text("状态").font(.caption).foregroundColor(.secondary).frame(width: colStatus, alignment: .leading)
                 Text("大小").font(.caption).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
                 Text("操作").font(.caption).foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: .leading)
-                Button("重新检查") { store.loadRVCTrainPretrain(force: true) }.disabled(store.rvcTrainPretrainLoading)
+                SkyMSSecondaryButton(title: "重新检查") { store.loadRVCTrainPretrain(force: true) }.disabled(store.rvcTrainPretrainLoading)
             }.padding(.horizontal, 4)
             Divider()
             if store.rvcTrainPretrain.isEmpty {
@@ -761,11 +810,11 @@ struct RVCTrainingDependencySection: View {
                             Text("已就绪").font(.caption).foregroundColor(.secondary)
                         } else if store.downloadName == "rvctrain:" + id && store.busy {
                             HStack(spacing: 6) {
-                                ProgressView(value: min(100, max(0, store.downloadPct)), total: 100).frame(width: 120)
+                                SkyMSMiniBar(value: min(1, max(0, store.downloadPct / 100)), height: 6).frame(width: 120)
                                 Text(store.downloadLabel.isEmpty ? "下载中…" : store.downloadLabel).font(.caption).foregroundColor(.secondary).lineLimit(1)
                             }
                         } else {
-                            Button("从云端下载") { store.downloadRVCTrainPretrain(id) }.disabled(store.busy)
+                            SkyMSSecondaryButton(title: "从云端下载") { store.downloadRVCTrainPretrain(id) }.disabled(store.busy)
                         }
                     }
                     .padding(.vertical, 6).padding(.horizontal, 4)
@@ -794,10 +843,10 @@ struct TelaDependencySection: View {
                 Text("状态").font(.caption).foregroundColor(.secondary).frame(width: colStatus, alignment: .leading)
                 Text("大小").font(.caption).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
                 Text("操作").font(.caption).foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: .leading)
-                Button("导入运行时包…") {
+                SkyMSSecondaryButton(title: "导入运行时包…") {
                     if let p = pickFile(types: ["gz", "tgz"], startDir: ROOT + "/app-src") { store.importTelaRuntime(p) }
                 }.disabled(store.busy)
-                Button("重新检查") { store.loadTelaDeps() }.disabled(store.telaDepsLoading)
+                SkyMSSecondaryButton(title: "重新检查") { store.loadTelaDeps() }.disabled(store.telaDepsLoading)
             }.padding(.horizontal, 4)
             Divider()
             if store.telaDeps.isEmpty {
@@ -834,11 +883,11 @@ struct TelaDependencySection: View {
                             Text("已就绪").font(.caption).foregroundColor(.secondary)
                         } else if store.downloadName == "teladep:" + id && store.busy {
                             HStack(spacing: 6) {
-                                ProgressView(value: min(100, max(0, store.downloadPct)), total: 100).frame(width: 120)
+                                SkyMSMiniBar(value: min(1, max(0, store.downloadPct / 100)), height: 6).frame(width: 120)
                                 Text(store.downloadLabel.isEmpty ? "下载中…" : store.downloadLabel).font(.caption).foregroundColor(.secondary).lineLimit(1)
                             }
                         } else {
-                            Button(id == "tela" ? "从云端下载" : "从云端下载") { store.downloadTelaDep(id) }.disabled(store.busy)
+                            SkyMSSecondaryButton(title: "从云端下载") { store.downloadTelaDep(id) }.disabled(store.busy)
                         }
                     }
                     .padding(.vertical, 6).padding(.horizontal, 4)
@@ -873,7 +922,7 @@ struct TelaModelDependencySection: View {
                 Text("状态").font(.caption).foregroundColor(.secondary).frame(width: colStatus, alignment: .leading)
                 Text("大小").font(.caption).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
                 Text("操作").font(.caption).foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: .leading)
-                Button("重新检查") { store.loadTelaAssets() }.disabled(store.telaAssetsLoading)
+                SkyMSSecondaryButton(title: "重新检查") { store.loadTelaAssets() }.disabled(store.telaAssetsLoading)
             }.padding(.horizontal, 4)
             Divider()
             if req.isEmpty {
@@ -909,18 +958,18 @@ struct TelaModelDependencySection: View {
                         Text(rvcBytes(size)).font(.subheadline).foregroundColor(.secondary)
                             .frame(width: colSize, alignment: .leading)
                         if ok {
-                            Button("访达") {
+                            SkyMSSecondaryButton(title: "访达") {
                                 if FileManager.default.fileExists(atPath: path) {
                                     NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
                                 }
-                            }.controlSize(.small)
+                            }
                         } else if store.downloadName == "telaasset:" + id && store.busy {
                             HStack(spacing: 6) {
-                                ProgressView(value: min(100, max(0, store.downloadPct)), total: 100).frame(width: 130)
+                                SkyMSMiniBar(value: min(1, max(0, store.downloadPct / 100)), height: 6).frame(width: 130)
                                 Text(store.downloadLabel.isEmpty ? "下载中…" : store.downloadLabel).font(.caption).foregroundColor(.secondary).lineLimit(1)
                             }
                         } else {
-                            Button(partial > 0 ? "继续下载" : "从云端下载") { store.downloadTelaAsset(id) }.disabled(store.busy)
+                            SkyMSSecondaryButton(title: partial > 0 ? "继续下载" : "从云端下载") { store.downloadTelaAsset(id) }.disabled(store.busy)
                         }
                     }
                     .padding(.vertical, 6).padding(.horizontal, 4)
@@ -952,47 +1001,71 @@ struct MirrorSettingsSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("下载镜像设置").font(.title3.weight(.bold))
-            Text("每行一个地址。GitHub 代理会拼在 GitHub 原地址前，也可使用包含 {url} 的模板；留空则只尝试官方直链与固定镜像。保存后立即生效。")
-                .font(.caption).foregroundColor(.secondary)
+            HStack(spacing: 13) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                        .fill(SkyMSTheme.tileGradient)
+                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.28), lineWidth: 0.8)
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
+                .frame(width: 44, height: 44)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("下载镜像设置").font(.system(size: 19, weight: .bold))
+                    Text("每行一个地址；留空则只尝试官方直链与固定镜像，保存后立即生效")
+                        .font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            Text("GitHub 代理会拼在 GitHub 原地址前，也可使用包含 {url} 的模板。")
+                .font(.system(size: 11.5)).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Text("GitHub 加速代理 / 镜像模板").font(.caption.weight(.semibold))
+            SkyMSSectionLabel(text: "GitHub 加速代理 / 镜像模板")
             TextEditor(text: $githubText)
-                .font(.system(.caption, design: .monospaced))
+                .font(.system(size: 11, design: .monospaced))
+                .scrollContentBackground(.hidden)
+                .padding(6)
                 .frame(height: 84)
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.25)))
+                .skyMSInnerPanel(radius: 10)
 
-            Text("HuggingFace 镜像前缀").font(.caption.weight(.semibold))
+            SkyMSSectionLabel(text: "HuggingFace 镜像前缀")
             TextEditor(text: $hfText)
-                .font(.system(.caption, design: .monospaced))
+                .font(.system(size: 11, design: .monospaced))
+                .scrollContentBackground(.hidden)
+                .padding(6)
                 .frame(height: 56)
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.25)))
+                .skyMSInnerPanel(radius: 10)
 
-            Text("按文件自定义源（JSON，可留空）").font(.caption.weight(.semibold))
-            Text("键为文件名或原始 URL，值为 URL 数组；这些源会优先尝试。例如 {\"medium.pt\": [\"https://你的镜像/medium.pt\"]}")
-                .font(.caption2).foregroundColor(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            SkyMSSectionLabel(text: "按文件自定义源（JSON，可留空）", sub: "键为文件名或原始 URL，值为 URL 数组；这些源会优先尝试")
             TextEditor(text: $fileText)
-                .font(.system(.caption, design: .monospaced))
+                .font(.system(size: 11, design: .monospaced))
+                .scrollContentBackground(.hidden)
+                .padding(6)
                 .frame(height: 88)
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.25)))
+                .skyMSInnerPanel(radius: 10)
 
             if loading {
-                HStack(spacing: 6) { ProgressView().controlSize(.small); Text("正在读取配置…").font(.caption).foregroundColor(.secondary) }
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("正在读取配置…").font(.system(size: 11.5)).foregroundStyle(.secondary)
+                }
             } else if !message.isEmpty {
-                Text(message).font(.caption).foregroundColor(isError ? .orange : .green)
+                Text(message).font(.system(size: 11.5)).foregroundColor(isError ? .orange : .green)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            HStack {
+            HStack(spacing: 8) {
                 Spacer()
-                Button("取消") { dismiss() }
+                SkyMSSecondaryButton(title: "取消") { dismiss() }
                 Button("保存") { save() }
+                    .buttonStyle(SkyMSPrimaryButtonStyle())
                     .disabled(loading || saving)
             }
         }
-        .padding(18)
+        .padding(22)
         .frame(width: 620, height: 520)
         .onAppear { load() }
     }

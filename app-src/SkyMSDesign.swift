@@ -173,6 +173,7 @@ struct SkyMSSecondaryButton: View {
     var isActive = false
     var width: CGFloat? = nil
     var action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         Button(action: action) {
@@ -192,6 +193,7 @@ struct SkyMSSecondaryButton: View {
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
                     .strokeBorder(isActive ? Color.white.opacity(0.24) : Color.primary.opacity(0.08), lineWidth: 0.8)
             )
+            .opacity(isEnabled ? 1 : 0.45)
         }
         .buttonStyle(.plain)
     }
@@ -326,5 +328,91 @@ struct SkyMSMiniBar: View {
             }
         }
         .frame(height: height)
+    }
+}
+// MARK: - 胶囊标签（对齐 SkyCC Chip）
+
+struct SkyMSChip: View {
+    var text: String
+    var color: Color = SkyMSTheme.accent
+    var filled: Bool = false
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 10.5, weight: .semibold))
+            .monospacedDigit()
+            .foregroundStyle(filled ? Color.white : color)
+            .lineLimit(1)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background {
+                if filled {
+                    Capsule().fill(color.skyHueGradient(startPoint: .topLeading, endPoint: .bottomTrailing))
+                } else {
+                    Capsule().fill(color.opacity(0.14))
+                }
+            }
+            .overlay(
+                Capsule().strokeBorder(filled ? Color.white.opacity(0.26) : color.opacity(0.30), lineWidth: 0.8)
+            )
+    }
+}
+
+// MARK: - 规范次按钮样式（ButtonStyle 形态，便于在既有 Button 上直接套用）
+
+struct SkyMSSecondaryButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(Color.primary)
+            .padding(.horizontal, 10)
+            .frame(height: 24)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(Color.primary.opacity(0.055))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.8)
+            )
+            .opacity(isEnabled ? (configuration.isPressed ? 0.78 : 1) : 0.45)
+            .scaleEffect(configuration.isPressed ? 0.985 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
+// MARK: - 规范输入框样式（替代系统 roundedBorder）
+
+struct SkyMSFieldStyle: TextFieldStyle {
+    func _body(configuration: TextField<Self._Label>) -> some View {
+        configuration
+            .textFieldStyle(.plain)
+            .padding(.horizontal, 8)
+            .frame(minHeight: 24)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(Color.primary.opacity(0.055))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.8)
+            )
+    }
+}
+
+// MARK: - 规范进度条样式（确定进度 → 同色系渐变 MiniBar；不确定 → 系统小转圈）
+
+struct SkyMSProgressStyle: ProgressViewStyle {
+    var tint: Color = SkyMSTheme.accent
+
+    func makeBody(configuration: Configuration) -> some View {
+        if let fraction = configuration.fractionCompleted {
+            SkyMSMiniBar(value: fraction, color: tint, height: 6)
+                .animation(.easeOut(duration: 0.15), value: fraction)
+        } else {
+            ProgressView().progressViewStyle(.circular).controlSize(.small)
+        }
     }
 }

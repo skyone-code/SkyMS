@@ -90,14 +90,14 @@ struct RVCTrainView: View {
 
                     SectionBox("① 数据集与预处理") {
                         CompactRow("实验名称", help: "最终生成的 RVC 模型名，用于保存到模型管理 → RVC 模型") {
-                            TextField("例如 my_voice", text: $expName).textFieldStyle(.roundedBorder).frame(minWidth: 160, maxWidth: 320)
+                            TextField("例如 my_voice", text: $expName).textFieldStyle(SkyMSFieldStyle()).frame(minWidth: 160, maxWidth: 320)
                         }
                         CompactRow("数据集目录", help: "目录下直接放待训练的音频文件，支持 wav / flac / mp3 / m4a / aac / ogg") {
-                            TextField("", text: $datasetDir).textFieldStyle(.roundedBorder).frame(minWidth: 220, maxWidth: 420)
-                            Button("选择…") {
+                            TextField("", text: $datasetDir).textFieldStyle(SkyMSFieldStyle()).frame(minWidth: 220, maxWidth: 420)
+                            SkyMSSecondaryButton(title: "选择…") {
                                 if let d = pickFolder(startDir: datasetDir) { datasetDir = d; refreshInfo() }
                             }.disabled(backend.running)
-                            Button("打开") { openDir(datasetDir) }
+                            SkyMSSecondaryButton(title: "打开") { openDir(datasetDir) }
                         }
                         HStack(spacing: 10) {
                             Text(infoLoading ? "正在检测数据集…" : "当前数据集音频数：\(datasetCount)")
@@ -123,38 +123,38 @@ struct RVCTrainView: View {
                                     .disabled(!useF0)
                             }
                             CompactRow("预处理并行数", help: "音频较多时可调大，默认 1 最稳") {
-                                TextField("", text: $workers).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 260)
+                                TextField("", text: $workers).textFieldStyle(SkyMSFieldStyle()).frame(minWidth: 90, maxWidth: 260)
                             }
                         }
                         Toggle("使用 F0 音高引导（推荐，歌声/人声必须有；关闭后训练无音高版本）", isOn: $useF0)
-                            .toggleStyle(.checkbox).font(.callout)
+                            .toggleStyle(SkyMSLookSwitchStyle()).font(.callout)
                         Text("顺序：数据预处理（切分并重采样）→ 提取音高 F0 与 HuBERT 特征 → 训练模型 → 训练特征检索索引。")
                             .font(.caption).foregroundStyle(.secondary)
                         HStack(spacing: 10) {
-                            Button("打开数据集目录") { openDir(datasetDir) }
-                            Button("打开训练目录") { openDir(RVC_TRAIN_OUTPUT_DIR) }
+                            SkyMSSecondaryButton(title: "打开数据集目录") { openDir(datasetDir) }
+                            SkyMSSecondaryButton(title: "打开训练目录") { openDir(RVC_TRAIN_OUTPUT_DIR) }
                             Spacer()
-                            Button("数据预处理") { runTrain("train_preprocess") }.disabled(backend.running)
-                            Button("提取音高与特征") { runTrain("train_extract") }.disabled(backend.running)
+                            SkyMSSecondaryButton(title: "数据预处理") { runTrain("train_preprocess") }.disabled(backend.running)
+                            SkyMSSecondaryButton(title: "提取音高与特征") { runTrain("train_extract") }.disabled(backend.running)
                         }
                     }
 
                     SectionBox("② 训练设置与超参数（RVC）") {
                         TwoCol {
                             CompactRow("批量大小 batch", help: "每步取多少条数据；8G 显存建议 4~8，过大会爆显存") {
-                                TextField("", text: $batchSize).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 260)
+                                TextField("", text: $batchSize).textFieldStyle(SkyMSFieldStyle()).frame(minWidth: 90, maxWidth: 260)
                             }
                             CompactRow("总训练轮数", help: "常见 100~500 轮；达到该轮数后自动保存最终模型并结束") {
-                                TextField("", text: $totalEpoch).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 260)
+                                TextField("", text: $totalEpoch).textFieldStyle(SkyMSFieldStyle()).frame(minWidth: 90, maxWidth: 260)
                             }
                             CompactRow("保存间隔（轮）", help: "每隔多少轮保存一次 G/D 检查点，用于断点继续训练") {
-                                TextField("", text: $saveEvery).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 260)
+                                TextField("", text: $saveEvery).textFieldStyle(SkyMSFieldStyle()).frame(minWidth: 90, maxWidth: 260)
                             }
                         }
                         VStack(alignment: .leading, spacing: 6) {
-                            Toggle("只保留最新检查点（节省磁盘空间）", isOn: $latestOnly).toggleStyle(.checkbox)
-                            Toggle("缓存数据集到显存（显存充足时加快训练；8G 显存谨慎开启）", isOn: $cacheGpu).toggleStyle(.checkbox)
-                            Toggle("每隔保存间隔导出一个可直接推理的小模型（会生成多个 .pth，占空间）", isOn: $saveEveryWeights).toggleStyle(.checkbox)
+                            Toggle("只保留最新检查点（节省磁盘空间）", isOn: $latestOnly).toggleStyle(SkyMSLookSwitchStyle())
+                            Toggle("缓存数据集到显存（显存充足时加快训练；8G 显存谨慎开启）", isOn: $cacheGpu).toggleStyle(SkyMSLookSwitchStyle())
+                            Toggle("每隔保存间隔导出一个可直接推理的小模型（会生成多个 .pth，占空间）", isOn: $saveEveryWeights).toggleStyle(SkyMSLookSwitchStyle())
                         }.font(.callout)
                         HStack(spacing: 10) {
                             Button("开始 / 继续训练") { runTrain("train_model") }
@@ -171,7 +171,7 @@ struct RVCTrainView: View {
                             .font(.caption).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                         HStack(spacing: 10) {
-                            Button("训练特征检索索引") { runTrain("train_index") }.disabled(backend.running)
+                            SkyMSSecondaryButton(title: "训练特征检索索引") { runTrain("train_index") }.disabled(backend.running)
                             Spacer()
                             Button("一键训练（全流程）") { runTrain("train_all") }
                                 .buttonStyle(SkyMSPrimaryButtonStyle())
@@ -204,7 +204,7 @@ struct RVCTrainView: View {
                                             .foregroundStyle(hasWeight ? Color.green : Color.orange)
                                             .padding(.horizontal, 7).padding(.vertical, 2)
                                             .background(Capsule().fill((hasWeight ? Color.green : Color.orange).opacity(0.14)))
-                                        Button("填入") {
+                                        SkyMSSecondaryButton(title: "填入") {
                                             expName = name
                                         }.controlSize(.small)
                                     }

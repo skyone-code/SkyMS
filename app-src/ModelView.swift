@@ -550,11 +550,9 @@ struct ModelView: View {
     }
 
     private var modelDirButton: some View {
-        Button {
+        SkyMSSecondaryButton(title: "打开模型目录", icon: "folder") {
             let p = currentPath
             if FileManager.default.fileExists(atPath: p) { NSWorkspace.shared.open(URL(fileURLWithPath: p)) }
-        } label: {
-            Label("打开模型目录", systemImage: "folder")
         }
         .disabled(store.busy)
     }
@@ -597,17 +595,17 @@ struct ModelView: View {
                                 Text(selected.isEmpty ? "未选择模型" : "已选 \(selected.count) 项")
                                     .font(.callout.weight(.semibold))
                             }
-                            Button(allVisibleSelected ? "取消全选" : "全选当前列表（\(visibleSelectableKeys.count)）") { toggleSelectAllVisible() }
+                            SkyMSSecondaryButton(title: allVisibleSelected ? "取消全选" : "全选当前列表（\(visibleSelectableKeys.count)）") { toggleSelectAllVisible() }
                                 .disabled(visibleSelectableKeys.isEmpty)
                             if !selected.isEmpty {
-                                Button("清空") { selected.removeAll() }
+                                SkyMSSecondaryButton(title: "清空") { selected.removeAll() }
                             }
                             Spacer(minLength: 8)
-                            Button("下载所选（\(selectedDownloadTasks.count)）") { startBatchDownload() }
+                            SkyMSSecondaryButton(title: "下载所选（\(selectedDownloadTasks.count)）") { startBatchDownload() }
                                 .disabled(store.busy || selectedDownloadTasks.isEmpty)
-                            Button("导出所选（\(selectedExportTargets.count)）") { startBatchExport() }
+                            SkyMSSecondaryButton(title: "导出所选（\(selectedExportTargets.count)）") { startBatchExport() }
                                 .disabled(store.busy || selectedExportTargets.isEmpty)
-                            Button("删除所选（\(selectedDeleteTargets.count)）") { askBatchDelete() }
+                            SkyMSSecondaryButton(title: "删除所选（\(selectedDeleteTargets.count)）") { askBatchDelete() }
                                 .disabled(store.busy || selectedDeleteTargets.isEmpty)
                                 .tint(.red)
                         }
@@ -703,11 +701,11 @@ struct ModelView: View {
             HStack(spacing: 8) {
                 Image(systemName: "line.3.horizontal.decrease.circle").foregroundStyle(.secondary)
                 TextField("搜索本地 MSST 模型…", text: $msstLocalQuery)
-                    .textFieldStyle(.roundedBorder).frame(width: 220)
+                    .textFieldStyle(SkyMSFieldStyle()).frame(width: 220)
                 FixedPicker(options: filterOpts.map { ($0.0, $0.0 == "all" ? "本地全部分类" : $0.1) },
                             selection: $msstFilter, width: 140)
                 if !msstLocalQuery.isEmpty || msstFilter != "all" {
-                    Button("清除筛选") { msstLocalQuery = ""; msstFilter = "all" }
+                    SkyMSSecondaryButton(title: "清除筛选") { msstLocalQuery = ""; msstFilter = "all" }
                 }
                 Spacer()
                 modelDirButton
@@ -759,9 +757,9 @@ struct ModelView: View {
                             .frame(width: colStatus, alignment: .leading)
                         Text(bytesText(size)).font(.subheadline).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
                         HStack(spacing: 4) {
-                            Button("导出") { exportMSST(name) }.disabled(store.busy || !exists)
-                            Button("访达") { reveal(path) }
-                            Button("删除") { askDelete(engine: "msst", name: name, extra: "配置文件如仅被该模型引用也会一并移入废纸篓。") }.tint(.red)
+                            SkyMSSecondaryButton(title: "导出") { exportMSST(name) }.disabled(store.busy || !exists)
+                            SkyMSSecondaryButton(title: "访达") { reveal(path) }
+                            SkyMSSecondaryButton(title: "删除") { askDelete(engine: "msst", name: name, extra: "配置文件如仅被该模型引用也会一并移入废纸篓。") }.tint(.red)
                         }
                         .font(.subheadline).controlSize(.small)
                         .frame(width: colAction, alignment: .leading)
@@ -779,11 +777,11 @@ struct ModelView: View {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField("搜索云端仓库模型…", text: $remoteQuery)
-                    .textFieldStyle(.roundedBorder).frame(width: 220)
+                    .textFieldStyle(SkyMSFieldStyle()).frame(width: 220)
                 FixedPicker(options: [("all", "仓库全部分类")] + remoteCategories.map { ($0, $0) },
                             selection: $remoteCategory, width: 150)
-                Toggle("仅显示未安装", isOn: $onlyMissingRemote).toggleStyle(.checkbox).font(.caption)
-                Button(store.remoteLoading ? "刷新仓库…" : "刷新仓库") { store.loadRemote(force: true) }
+                Toggle("仅显示未安装", isOn: $onlyMissingRemote).toggleStyle(SkyMSLookSwitchStyle()).font(.caption)
+                SkyMSSecondaryButton(title: store.remoteLoading ? "刷新仓库…" : "刷新仓库") { store.loadRemote(force: true) }
                     .disabled(store.remoteLoading)
                 Spacer()
                 Text("范围：仅云端仓库").font(.caption).foregroundColor(.secondary)
@@ -828,8 +826,8 @@ struct ModelView: View {
                                 .frame(width: colStatus, alignment: .leading)
                             Text(bytesText(size)).font(.subheadline).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
                             HStack(spacing: 4) {
-                                Button(installed ? "补配置" : "下载") { downloadRemote(name) }.disabled(store.busy)
-                                Button("访达") { reveal(store.paths["msst_pretrain"] ?? "") }
+                                SkyMSSecondaryButton(title: installed ? "补配置" : "下载") { downloadRemote(name) }.disabled(store.busy)
+                                SkyMSSecondaryButton(title: "访达") { reveal(store.paths["msst_pretrain"] ?? "") }
                             }
                             .font(.subheadline).controlSize(.small)
                             .frame(width: 130, alignment: .leading)
@@ -862,11 +860,11 @@ struct ModelView: View {
             HStack(spacing: 8) {
                 Image(systemName: "line.3.horizontal.decrease.circle").foregroundStyle(.secondary)
                 TextField("搜索本地 PyMSS 模型…", text: $pymssQuery)
-                    .textFieldStyle(.roundedBorder).frame(width: 220)
+                    .textFieldStyle(SkyMSFieldStyle()).frame(width: 220)
                 FixedPicker(options: [("all", "本地全部分类")] + pymssLocalCategories.map { ($0, $0) },
                             selection: $pymssCategory, width: 150)
                 if !pymssQuery.isEmpty || pymssCategory != "all" {
-                    Button("清除筛选") { pymssQuery = ""; pymssCategory = "all" }
+                    SkyMSSecondaryButton(title: "清除筛选") { pymssQuery = ""; pymssCategory = "all" }
                 }
                 Spacer()
                 modelDirButton
@@ -907,8 +905,8 @@ struct ModelView: View {
                                 .help(shared && !sharedName.isEmpty ? "与 MSST 共用权重：\(sharedName)" : "已安装到本地模型目录")
                             Text(bytesText(size)).font(.subheadline).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
                             HStack(spacing: 4) {
-                                Button("访达") { reveal(path) }
-                                Button("删除") { askDelete(engine: "pymss", name: name, extra: "如果是共用权重，只删除 PyMSS 的链接，不会删除 MSST 的原始权重。") }.tint(.red)
+                                SkyMSSecondaryButton(title: "访达") { reveal(path) }
+                                SkyMSSecondaryButton(title: "删除") { askDelete(engine: "pymss", name: name, extra: "如果是共用权重，只删除 PyMSS 的链接，不会删除 MSST 的原始权重。") }.tint(.red)
                             }
                             .font(.subheadline).controlSize(.small)
                             .frame(width: colAction, alignment: .leading)
@@ -927,11 +925,11 @@ struct ModelView: View {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField("搜索云端 PyMSS 模型…", text: $pymssCloudQuery)
-                    .textFieldStyle(.roundedBorder).frame(width: 220)
+                    .textFieldStyle(SkyMSFieldStyle()).frame(width: 220)
                 FixedPicker(options: [("all", "云端全部分类")] + pymssCloudCategories.map { ($0, $0) },
                             selection: $pymssCloudCategory, width: 150)
                 if !pymssCloudQuery.isEmpty || pymssCloudCategory != "all" {
-                    Button("清除筛选") { pymssCloudQuery = ""; pymssCloudCategory = "all" }
+                    SkyMSSecondaryButton(title: "清除筛选") { pymssCloudQuery = ""; pymssCloudCategory = "all" }
                 }
                 Spacer()
                 Text("范围：仅云端仓库").font(.caption).foregroundColor(.secondary)
@@ -969,7 +967,7 @@ struct ModelView: View {
                                 .frame(width: colStatus, alignment: .leading)
                             Text(bytesText(size)).font(.subheadline).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
                             HStack(spacing: 4) {
-                                Button("下载") { downloadPyMSS(name) }.disabled(store.busy)
+                                SkyMSSecondaryButton(title: "下载") { downloadPyMSS(name) }.disabled(store.busy)
                             }
                             .font(.subheadline).controlSize(.small)
                             .frame(width: colAction, alignment: .leading)
@@ -995,10 +993,10 @@ struct ModelView: View {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField("搜索云端魔搭模型站…", text: $svcHubQuery)
-                    .textFieldStyle(.roundedBorder).frame(width: 220)
+                    .textFieldStyle(SkyMSFieldStyle()).frame(width: 220)
                     .onSubmit { store.loadSvcHub(q: svcHubQuery) }
-                Button("搜索云端") { store.loadSvcHub(q: svcHubQuery) }.disabled(store.svcHubLoading)
-                Toggle("仅显示可下载", isOn: $svcHubOnlyCompatible).toggleStyle(.checkbox).font(.caption)
+                SkyMSSecondaryButton(title: "搜索云端") { store.loadSvcHub(q: svcHubQuery) }.disabled(store.svcHubLoading)
+                Toggle("仅显示可下载", isOn: $svcHubOnlyCompatible).toggleStyle(SkyMSLookSwitchStyle()).font(.caption)
                 Spacer()
                 Text("范围：仅云端模型站").font(.caption).foregroundColor(.secondary)
             }
@@ -1012,7 +1010,7 @@ struct ModelView: View {
             if store.svcHub.isEmpty && !store.svcHubLoading {
                 HStack(spacing: 8) {
                     Text("点击上方“搜索”加载 XB-SVCB 生态的魔搭音色模型").font(.caption).foregroundColor(.secondary)
-                    Button("加载模型站") { store.loadSvcHub(q: svcHubQuery) }
+                    SkyMSSecondaryButton(title: "加载模型站") { store.loadSvcHub(q: svcHubQuery) }
                 }.padding(.vertical, 8)
             }
             if !store.svcHub.isEmpty {
@@ -1020,7 +1018,7 @@ struct ModelView: View {
                     Text("模型 / 架构 · 标签 · 说明").font(.caption).foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: .leading)
                     Text("状态").font(.caption).foregroundColor(.secondary).frame(width: colStatus, alignment: .leading)
                     Text("操作").font(.caption).foregroundColor(.secondary).frame(width: 130, alignment: .leading)
-                    Button("刷新模型站") { store.loadSvcHub(q: svcHubQuery) }.controlSize(.small).disabled(store.svcHubLoading)
+                    SkyMSSecondaryButton(title: "刷新模型站") { store.loadSvcHub(q: svcHubQuery) }.controlSize(.small).disabled(store.svcHubLoading)
                 }.padding(.horizontal, 4)
                 Divider()
                 LazyVStack(alignment: .leading, spacing: 0) {
@@ -1052,10 +1050,10 @@ struct ModelView: View {
                                     .frame(width: colStatus, alignment: .leading)
                                 HStack(spacing: 4) {
                                     if !installed && compatible {
-                                        Button("下载") { downloadSvcHub(repo, name: name) }.disabled(store.busy)
+                                        SkyMSSecondaryButton(title: "下载") { downloadSvcHub(repo, name: name) }.disabled(store.busy)
                                     }
                                     if installed {
-                                        Button("访达") { reveal(store.paths["svc_models"] ?? "") }
+                                        SkyMSSecondaryButton(title: "访达") { reveal(store.paths["svc_models"] ?? "") }
                                     }
                                 }
                                 .font(.subheadline).controlSize(.small)
@@ -1090,7 +1088,7 @@ struct ModelView: View {
             if store.lyric.isEmpty && !store.localLoading {
                 HStack(spacing: 8) {
                     Text("读取改词模型清单失败").font(.caption).foregroundColor(.secondary)
-                    Button("重新检查") { store.refresh() }
+                    SkyMSSecondaryButton(title: "重新检查") { store.refresh() }
                 }
             }
             if !store.lyric.isEmpty {
@@ -1144,13 +1142,13 @@ struct ModelView: View {
                                     .frame(width: colSize, alignment: .leading)
                                 HStack(spacing: 4) {
                                     if !installed {
-                                        Button("下载") { downloadLyric(id, name: name) }.disabled(store.busy)
+                                        SkyMSSecondaryButton(title: "下载") { downloadLyric(id, name: name) }.disabled(store.busy)
                                     } else {
-                                        Button("导出") { exportCmd("lyric_export", id) }.disabled(store.busy)
-                                        Button("访达") { reveal(path) }
+                                        SkyMSSecondaryButton(title: "导出") { exportCmd("lyric_export", id) }.disabled(store.busy)
+                                        SkyMSSecondaryButton(title: "访达") { reveal(path) }
                                     }
                                     if installed || partial {
-                                        Button("删除") {
+                                        SkyMSSecondaryButton(title: "删除") {
                                             pendingDelete = PendingDelete(engine: "lyric", name: id,
                                                 title: "删除改词模型组件：\(name)？",
                                                 detail: "将把该组件文件移到废纸篓；删除后歌曲改词需要重新下载才能运行。")
@@ -1226,9 +1224,9 @@ struct ModelView: View {
                             .frame(width: colStatus, alignment: .leading)
                         Text(bytesText(size)).font(.subheadline).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
                         HStack(spacing: 4) {
-                            Button("导出") { exportSVC(name) }.disabled(store.busy)
-                            Button("访达") { reveal(path) }
-                            Button("删除") { askDelete(engine: "svc", name: name, extra: "同名 .json 配置文件也会一并移入废纸篓。") }.tint(.red)
+                            SkyMSSecondaryButton(title: "导出") { exportSVC(name) }.disabled(store.busy)
+                            SkyMSSecondaryButton(title: "访达") { reveal(path) }
+                            SkyMSSecondaryButton(title: "删除") { askDelete(engine: "svc", name: name, extra: "同名 .json 配置文件也会一并移入废纸篓。") }.tint(.red)
                         }
                         .font(.subheadline).controlSize(.small)
                         .frame(width: colAction, alignment: .leading)
@@ -1274,9 +1272,9 @@ struct ModelView: View {
                             .frame(width: colStatus, alignment: .leading)
                         Text(bytesText(size)).font(.subheadline).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
                         HStack(spacing: 4) {
-                            Button("导出") { exportDiff(name) }.disabled(store.busy)
-                            Button("访达") { reveal(path) }
-                            Button("删除") { askDelete(engine: "diff", name: name, extra: "对应 .yaml 配置文件也会一并移入废纸篓。") }.tint(.red)
+                            SkyMSSecondaryButton(title: "导出") { exportDiff(name) }.disabled(store.busy)
+                            SkyMSSecondaryButton(title: "访达") { reveal(path) }
+                            SkyMSSecondaryButton(title: "删除") { askDelete(engine: "diff", name: name, extra: "对应 .yaml 配置文件也会一并移入废纸篓。") }.tint(.red)
                         }
                         .font(.subheadline).controlSize(.small)
                         .frame(width: colAction, alignment: .leading)
@@ -1321,9 +1319,9 @@ struct ModelView: View {
                             .frame(width: colStatus, alignment: .leading)
                         Text(bytesText(size)).font(.subheadline).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
                         HStack(spacing: 4) {
-                            Button("导出") { exportCluster(name) }.disabled(store.busy)
-                            Button("访达") { reveal(path) }
-                            Button("删除") { askDelete(engine: "cluster", name: name, extra: "聚类模型文件会移入废纸篓。") }.tint(.red)
+                            SkyMSSecondaryButton(title: "导出") { exportCluster(name) }.disabled(store.busy)
+                            SkyMSSecondaryButton(title: "访达") { reveal(path) }
+                            SkyMSSecondaryButton(title: "删除") { askDelete(engine: "cluster", name: name, extra: "聚类模型文件会移入废纸篓。") }.tint(.red)
                         }
                         .font(.subheadline).controlSize(.small)
                         .frame(width: colAction, alignment: .leading)
@@ -1358,7 +1356,7 @@ struct ModelView: View {
                     Text(reqInstalled >= reqTotal ? "H3 必装模型已全部就绪" : "H3 必装模型 \(reqInstalled) / \(reqTotal) 已安装，缺少时无法生成")
                         .font(.caption).foregroundColor(reqInstalled >= reqTotal ? .secondary : .orange)
                     Spacer(minLength: 8)
-                    Button("前往环境依赖下载必装模型") {
+                    SkyMSSecondaryButton(title: "前往环境依赖下载必装模型") {
                         UserDefaults.standard.set("tela", forKey: "skyMSRequestEnvSection")
                         NotificationCenter.default.post(name: .skyMSGoPage, object: 7)
                     }
@@ -1370,7 +1368,7 @@ struct ModelView: View {
                 } else if store.telaAssets.isEmpty {
                     HStack(spacing: 8) {
                         Text("读取模型清单失败").font(.caption).foregroundColor(.secondary)
-                        Button("重新检查") { store.loadTelaAssets() }
+                        SkyMSSecondaryButton(title: "重新检查") { store.loadTelaAssets() }
                     }
                 }
                 LazyVStack(alignment: .leading, spacing: 0) {
@@ -1405,7 +1403,7 @@ struct ModelView: View {
                                 Text(bytesText(size)).font(.subheadline).foregroundColor(.secondary)
                                     .frame(width: 74, alignment: .leading)
                                 if installed {
-                                    Button("访达") { reveal(path) }
+                                    SkyMSSecondaryButton(title: "访达") { reveal(path) }
                                         .font(.subheadline).controlSize(.small)
                                 } else if store.downloadName == "telaasset:" + id && store.busy {
                                     HStack(spacing: 6) {
@@ -1413,7 +1411,7 @@ struct ModelView: View {
                                         Text(store.downloadLabel.isEmpty ? "下载中…" : store.downloadLabel).font(.caption).foregroundColor(.secondary).lineLimit(1)
                                     }
                                 } else {
-                                    Button(partial > 0 ? "继续下载" : "从云端下载") { store.downloadTelaAsset(id) }
+                                    SkyMSSecondaryButton(title: partial > 0 ? "继续下载" : "从云端下载") { store.downloadTelaAsset(id) }
                                         .font(.subheadline).controlSize(.small)
                                         .disabled(store.busy)
                                 }
@@ -1429,11 +1427,11 @@ struct ModelView: View {
                     .font(.caption).foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 8) {
-                    Button("前往环境依赖") {
+                    SkyMSSecondaryButton(title: "前往环境依赖") {
                         UserDefaults.standard.set("tela", forKey: "skyMSRequestEnvSection")
                         NotificationCenter.default.post(name: .skyMSGoPage, object: 7)
                     }
-                    Button("前往 H3 视频页") {
+                    SkyMSSecondaryButton(title: "前往 H3 视频页") {
                         NotificationCenter.default.post(name: .skyMSGoPage, object: 10)
                     }
                 }
@@ -1453,7 +1451,7 @@ struct ModelView: View {
                     Text("RVC 必装底模（hubert_base、rmvpe）已移至「环境依赖」页统一管理，当前已安装 \(assetInstalled) / \(assetTotal)。缺少底模时无法进行离线转换或实时变声。")
                         .font(.caption).foregroundColor(assetInstalled >= assetTotal && assetTotal > 0 ? .secondary : .orange)
                     Spacer(minLength: 8)
-                    Button("前往环境依赖下载底模") {
+                    SkyMSSecondaryButton(title: "前往环境依赖下载底模") {
                         UserDefaults.standard.set("rvc", forKey: "skyMSRequestEnvSection")
                         NotificationCenter.default.post(name: .skyMSGoPage, object: 7)
                     }
@@ -1501,8 +1499,8 @@ struct ModelView: View {
                                 .frame(width: 150, alignment: .leading)
                             Text(bytesText(size)).font(.subheadline).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
                             HStack(spacing: 4) {
-                                Button("访达") { reveal(path) }
-                                Button("删除") { askDelete(engine: "rvc", name: name, extra: "RVC 模型权重会移入废纸篓。") }.tint(.red)
+                                SkyMSSecondaryButton(title: "访达") { reveal(path) }
+                                SkyMSSecondaryButton(title: "删除") { askDelete(engine: "rvc", name: name, extra: "RVC 模型权重会移入废纸篓。") }.tint(.red)
                             }.font(.subheadline).controlSize(.small)
                             .frame(width: 120, alignment: .leading)
                         }
@@ -1535,8 +1533,8 @@ struct ModelView: View {
                             }.frame(maxWidth: .infinity, alignment: .leading)
                             Text(bytesText(size)).font(.subheadline).foregroundColor(.secondary).frame(width: colSize, alignment: .leading)
                             HStack(spacing: 4) {
-                                Button("访达") { reveal(path) }
-                                Button("删除") { askDelete(engine: "rvc", name: name, extra: "RVC 索引文件会移入废纸篓。") }.tint(.red)
+                                SkyMSSecondaryButton(title: "访达") { reveal(path) }
+                                SkyMSSecondaryButton(title: "删除") { askDelete(engine: "rvc", name: name, extra: "RVC 索引文件会移入废纸篓。") }.tint(.red)
                             }.font(.subheadline).controlSize(.small)
                             .frame(width: 120, alignment: .leading)
                         }
@@ -2021,30 +2019,30 @@ struct ModelImportSheet: View {
 
             if engine == "lyric" {
                 HStack(spacing: 8) {
-                    Button("选择改词模型包（.zip）…") { importLyricZip() }.disabled(busy)
+                    SkyMSSecondaryButton(title: "选择改词模型包（.zip）…") { importLyricZip() }.disabled(busy)
                     Text("支持由改词模型页导出的 zip（包含 model/ 或 g2p/ 目录）").font(.caption).foregroundColor(.secondary)
                 }
                 CompactRow("") {
-                    Toggle("覆盖已有文件", isOn: $overwrite).toggleStyle(.checkbox)
+                    Toggle("覆盖已有文件", isOn: $overwrite).toggleStyle(SkyMSLookSwitchStyle())
                 }
                 if !error.isEmpty {
                     Text(error).font(.caption).foregroundColor(.red).lineLimit(3).textSelection(.enabled)
                 }
                 HStack {
                     Spacer()
-                    Button("关闭") { dismiss() }.disabled(busy)
+                    SkyMSSecondaryButton(title: "关闭") { dismiss() }.disabled(busy)
                 }
             } else {
             HStack(spacing: 8) {
-                Button("选择模型包（.zip）一键导入…") { importZip() }.disabled(busy)
+                SkyMSSecondaryButton(title: "选择模型包（.zip）一键导入…") { importZip() }.disabled(busy)
                 Text("自动识别 MSST / So-VITS-SVC / 扩散模型并导入全部文件").font(.caption).foregroundColor(.secondary)
             }
             Divider()
             Text("或手动选择文件导入").font(.caption).foregroundColor(.secondary)
 
             CompactRow("权重文件") {
-                TextField(engine == "msst" ? "选择 .ckpt / .chpt" : "选择 .pth", text: $weight).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 360)
-                Button("选择…") {
+                TextField(engine == "msst" ? "选择 .ckpt / .chpt" : "选择 .pth", text: $weight).textFieldStyle(SkyMSFieldStyle()).frame(minWidth: 140, maxWidth: 360)
+                SkyMSSecondaryButton(title: "选择…") {
                     if let p = pickFile(types: engine == "msst" ? ["ckpt","chpt"] : ["pth"]) {
                         weight = p
                         if name.isEmpty { name = (p as NSString).lastPathComponent }
@@ -2056,15 +2054,15 @@ struct ModelImportSheet: View {
                 }
             }
             CompactRow(engine == "msst" ? "配置文件" : "JSON 配置") {
-                TextField(engine == "msst" ? "选择模型 YAML 配置" : "选择同名 .json 配置", text: $config).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 360)
-                Button("选择…") {
+                TextField(engine == "msst" ? "选择模型 YAML 配置" : "选择同名 .json 配置", text: $config).textFieldStyle(SkyMSFieldStyle()).frame(minWidth: 140, maxWidth: 360)
+                SkyMSSecondaryButton(title: "选择…") {
                     if let p = pickFile(types: engine == "msst" ? ["yaml","yml"] : ["json"]) { config = p }
                 }
             }
             if engine == "msst" {
                 CompactRow("fast 配置") {
-                    TextField("可选", text: $fastConfig).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 360)
-                    Button("选择…") { if let p = pickFile(types: ["yaml","yml"]) { fastConfig = p } }
+                    TextField("可选", text: $fastConfig).textFieldStyle(SkyMSFieldStyle()).frame(minWidth: 140, maxWidth: 360)
+                    SkyMSSecondaryButton(title: "选择…") { if let p = pickFile(types: ["yaml","yml"]) { fastConfig = p } }
                 }
                 CompactRow("模型分类") {
                     FixedPicker(options: catOpts, selection: $category, width: 360)
@@ -2073,36 +2071,36 @@ struct ModelImportSheet: View {
                     FixedPicker(options: typeOpts, selection: $modelType, width: 360)
                 }
                 CompactRow("主轨名称") {
-                    TextField("vocals / karaoke / instrumental …", text: $mainTrack).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 360)
+                    TextField("vocals / karaoke / instrumental …", text: $mainTrack).textFieldStyle(SkyMSFieldStyle()).frame(minWidth: 140, maxWidth: 360)
                 }
             } else {
                 CompactRow("扩散模型") {
-                    TextField("可选 .pt", text: $diffsion).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 360)
-                    Button("选择…") { if let p = pickFile(types: ["pt"]) { diffsion = p } }
+                    TextField("可选 .pt", text: $diffsion).textFieldStyle(SkyMSFieldStyle()).frame(minWidth: 140, maxWidth: 360)
+                    SkyMSSecondaryButton(title: "选择…") { if let p = pickFile(types: ["pt"]) { diffsion = p } }
                 }
                 CompactRow("扩散配置") {
-                    TextField("可选同名 .yaml", text: $diffConfig).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 360)
-                    Button("选择…") { if let p = pickFile(types: ["yaml","yml"]) { diffConfig = p } }
+                    TextField("可选同名 .yaml", text: $diffConfig).textFieldStyle(SkyMSFieldStyle()).frame(minWidth: 140, maxWidth: 360)
+                    SkyMSSecondaryButton(title: "选择…") { if let p = pickFile(types: ["yaml","yml"]) { diffConfig = p } }
                 }
             }
             CompactRow("保存文件名") {
-                TextField("默认使用源文件名", text: $name).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 360)
+                TextField("默认使用源文件名", text: $name).textFieldStyle(SkyMSFieldStyle()).frame(minWidth: 140, maxWidth: 360)
             }
             if engine == "msst" {
                 CompactRow("模型描述") {
-                    TextField("可选说明", text: $description).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 360)
+                    TextField("可选说明", text: $description).textFieldStyle(SkyMSFieldStyle()).frame(minWidth: 140, maxWidth: 360)
                 }
             }
             CompactRow("") {
-                Toggle("覆盖已有文件", isOn: $overwrite).toggleStyle(.checkbox)
+                Toggle("覆盖已有文件", isOn: $overwrite).toggleStyle(SkyMSLookSwitchStyle())
             }
             if !error.isEmpty {
                 Text(error).font(.caption).foregroundColor(.red).lineLimit(3).textSelection(.enabled)
             }
             HStack {
                 Spacer()
-                Button("取消") { dismiss() }.disabled(busy)
-                Button(busy ? "正在导入…" : "导入") { submit() }
+                SkyMSSecondaryButton(title: "取消") { dismiss() }.disabled(busy)
+                Button(busy ? "正在导入…" : "导入") { submit() }.buttonStyle(SkyMSPrimaryButtonStyle()).disabled(busy)
                     .buttonStyle(SkyMSPrimaryButtonStyle())
                     .disabled(busy || weight.isEmpty || config.isEmpty)
             }

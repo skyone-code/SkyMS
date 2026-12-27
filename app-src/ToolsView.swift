@@ -32,20 +32,20 @@ struct SVCToolsView: View {
     var sliceSection: some View {
         SectionBox("智能音频切片") {
             CompactRow("输入音频") {
-                TextField("选择待切片的音频文件", text: $sliceIn).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 360)
-                Button("文件…") { if let p = pickFile(types: ["wav","flac","mp3","m4a","aac","ogg"], startDir: SVC_INPUT_DIR) { sliceIn = p } }.fixedSize()
+                TextField("选择待切片的音频文件", text: $sliceIn).textFieldStyle(SkyMSFieldStyle()).frame(minWidth: 140, maxWidth: 360)
+                SkyMSSecondaryButton(title: "文件…") { if let p = pickFile(types: ["wav","flac","mp3","m4a","aac","ogg"], startDir: SVC_INPUT_DIR) { sliceIn = p } }.fixedSize()
             }
             CompactRow("输出目录") {
-                TextField("", text: $sliceOut).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 360)
-                Button("选择文件夹…") { if let p = pickFolder(startDir: sliceOut) { sliceOut = p } }.fixedSize()
-                Button("在访达打开") { NSWorkspace.shared.open(URL(fileURLWithPath: sliceOut)) }.fixedSize()
-                Button("恢复默认") { sliceOut = SVC_DATASET_DIR }.disabled(sliceOut == SVC_DATASET_DIR).fixedSize()
+                TextField("", text: $sliceOut).textFieldStyle(SkyMSFieldStyle()).frame(minWidth: 140, maxWidth: 360)
+                SkyMSSecondaryButton(title: "选择文件夹…") { if let p = pickFolder(startDir: sliceOut) { sliceOut = p } }.fixedSize()
+                SkyMSSecondaryButton(title: "在访达打开") { NSWorkspace.shared.open(URL(fileURLWithPath: sliceOut)) }.fixedSize()
+                SkyMSSecondaryButton(title: "恢复默认") { sliceOut = SVC_DATASET_DIR }.disabled(sliceOut == SVC_DATASET_DIR).fixedSize()
             }
             TwoCol {
-                CompactRow("最大时长（秒）") { TextField("", text: $maxSec).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 260) }
-                CompactRow("最小时长（秒）") { TextField("", text: $minSec).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 260) }
-                CompactRow("最短静音（秒）") { TextField("", text: $minSil).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 260) }
-                CompactRow("保留静音（秒）") { TextField("", text: $maxKept).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 260) }
+                CompactRow("最大时长（秒）") { TextField("", text: $maxSec).textFieldStyle(SkyMSFieldStyle()).frame(minWidth: 90, maxWidth: 260) }
+                CompactRow("最小时长（秒）") { TextField("", text: $minSec).textFieldStyle(SkyMSFieldStyle()).frame(minWidth: 90, maxWidth: 260) }
+                CompactRow("最短静音（秒）") { TextField("", text: $minSil).textFieldStyle(SkyMSFieldStyle()).frame(minWidth: 90, maxWidth: 260) }
+                CompactRow("保留静音（秒）") { TextField("", text: $maxKept).textFieldStyle(SkyMSFieldStyle()).frame(minWidth: 90, maxWidth: 260) }
             }
             HStack {
                 Spacer()

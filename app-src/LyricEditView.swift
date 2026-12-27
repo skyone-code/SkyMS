@@ -84,27 +84,27 @@ struct LyricEditView: View {
                         }
                         if sepEngine == "existing" {
                             CompactRow("人声文件") {
-                                TextField("选择已分离的人声文件", text: $vocalFile).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 360)
-                                Button("文件…") { if let p = pickFile(types: ["wav","flac","mp3","m4a","aac","ogg"], startDir: SVC_INPUT_DIR) { vocalFile = p } }.fixedSize()
+                                TextField("选择已分离的人声文件", text: $vocalFile).textFieldStyle(SkyMSFieldStyle()).frame(minWidth: 140, maxWidth: 360)
+                                SkyMSSecondaryButton(title: "文件…") { if let p = pickFile(types: ["wav","flac","mp3","m4a","aac","ogg"], startDir: SVC_INPUT_DIR) { vocalFile = p } }.fixedSize()
                                 if !vocalFile.isEmpty { Button("清除") { vocalFile = "" }.buttonStyle(.link) }
                             }
                             CompactRow("伴奏文件") {
-                                TextField("可选：选择已分离的伴奏", text: $accompFile).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 360)
-                                Button("文件…") { if let p = pickFile(types: ["wav","flac","mp3","m4a","aac","ogg"], startDir: SVC_INPUT_DIR) { accompFile = p } }.fixedSize()
+                                TextField("可选：选择已分离的伴奏", text: $accompFile).textFieldStyle(SkyMSFieldStyle()).frame(minWidth: 140, maxWidth: 360)
+                                SkyMSSecondaryButton(title: "文件…") { if let p = pickFile(types: ["wav","flac","mp3","m4a","aac","ogg"], startDir: SVC_INPUT_DIR) { accompFile = p } }.fixedSize()
                                 if !accompFile.isEmpty { Button("清除") { accompFile = "" }.buttonStyle(.link) }
                             }
                         } else {
                             CompactRow("原曲音频") {
-                                TextField("选择要改词的歌曲", text: $audio).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 360)
-                                Button("文件…") { if let p = pickFile(types: ["wav","flac","mp3","m4a","aac","ogg"], startDir: SVC_INPUT_DIR) { audio = p } }.fixedSize()
+                                TextField("选择要改词的歌曲", text: $audio).textFieldStyle(SkyMSFieldStyle()).frame(minWidth: 140, maxWidth: 360)
+                                SkyMSSecondaryButton(title: "文件…") { if let p = pickFile(types: ["wav","flac","mp3","m4a","aac","ogg"], startDir: SVC_INPUT_DIR) { audio = p } }.fixedSize()
                                 if !audio.isEmpty { Button("清除") { audio = "" }.buttonStyle(.link) }
                             }
                         }
                         CompactRow("输出目录") {
-                            TextField("", text: $outputDir).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 360)
-                            Button("选择文件夹…") { if let p = pickFolder(startDir: outputDir) { outputDir = p } }.fixedSize()
-                            Button("在访达打开") { NSWorkspace.shared.open(URL(fileURLWithPath: outputDir)) }.fixedSize()
-                            Button("恢复默认") { outputDir = WORKSPACE + "/output/conversion/lyric_edit" }.disabled(outputDir == WORKSPACE + "/output/conversion/lyric_edit").fixedSize()
+                            TextField("", text: $outputDir).textFieldStyle(SkyMSFieldStyle()).frame(minWidth: 140, maxWidth: 360)
+                            SkyMSSecondaryButton(title: "选择文件夹…") { if let p = pickFolder(startDir: outputDir) { outputDir = p } }.fixedSize()
+                            SkyMSSecondaryButton(title: "在访达打开") { NSWorkspace.shared.open(URL(fileURLWithPath: outputDir)) }.fixedSize()
+                            SkyMSSecondaryButton(title: "恢复默认") { outputDir = WORKSPACE + "/output/conversion/lyric_edit" }.disabled(outputDir == WORKSPACE + "/output/conversion/lyric_edit").fixedSize()
                         }
                         Text(sepHelp)
                             .font(.caption).foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: .leading)
@@ -122,8 +122,7 @@ struct LyricEditView: View {
                                 .scrollContentBackground(.hidden)
                                 .padding(6)
                                 .frame(minHeight: 96, maxHeight: 130)
-                                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(nsColor: .textBackgroundColor).opacity(0.55)))
-                                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color(nsColor: .separatorColor).opacity(0.35), lineWidth: 0.8))
+                                .skyMSInnerPanel(radius: 10)
                                 .overlay(alignment: .topLeading) {
                                     if refText.isEmpty {
                                         Text("粘贴原曲歌词，或按句用 | 分隔")
@@ -143,8 +142,7 @@ struct LyricEditView: View {
                                 .scrollContentBackground(.hidden)
                                 .padding(6)
                                 .frame(minHeight: 96, maxHeight: 130)
-                                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(nsColor: .textBackgroundColor).opacity(0.55)))
-                                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color(nsColor: .separatorColor).opacity(0.35), lineWidth: 0.8))
+                                .skyMSInnerPanel(radius: 10)
                                 .overlay(alignment: .topLeading) {
                                     if targetText.isEmpty {
                                         Text("输入要替换的新歌词，行数尽量与原歌词对应")
@@ -186,11 +184,11 @@ struct LyricEditView: View {
                                 .font(.caption).foregroundColor(.secondary)
                                 .padding(.bottom, 8)
                             TwoCol {
-                                CompactRow("推理步数") { TextField("16", text: $nfeStep).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 180) }
-                                CompactRow("CFG 强度") { TextField("3.0", text: $cfgStrength).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 180) }
-                                CompactRow("随机种子") { TextField("留空随机", text: $seed).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 180) }
-                                CompactRow("分块秒数") { TextField("16", text: $chunkSeconds).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 180) }
-                                CompactRow("人声增益") { TextField("1.0", text: $vocalGain).textFieldStyle(.roundedBorder).frame(minWidth: 90, maxWidth: 180) }
+                                CompactRow("推理步数") { TextField("16", text: $nfeStep).textFieldStyle(SkyMSFieldStyle()).frame(minWidth: 90, maxWidth: 180) }
+                                CompactRow("CFG 强度") { TextField("3.0", text: $cfgStrength).textFieldStyle(SkyMSFieldStyle()).frame(minWidth: 90, maxWidth: 180) }
+                                CompactRow("随机种子") { TextField("留空随机", text: $seed).textFieldStyle(SkyMSFieldStyle()).frame(minWidth: 90, maxWidth: 180) }
+                                CompactRow("分块秒数") { TextField("16", text: $chunkSeconds).textFieldStyle(SkyMSFieldStyle()).frame(minWidth: 90, maxWidth: 180) }
+                                CompactRow("人声增益") { TextField("1.0", text: $vocalGain).textFieldStyle(SkyMSFieldStyle()).frame(minWidth: 90, maxWidth: 180) }
                             }
                         }
                     }
@@ -205,7 +203,7 @@ struct LyricEditView: View {
                                     Image(systemName: "music.note").font(.subheadline).foregroundColor(.accentColor)
                                     Text((p as NSString).lastPathComponent).font(.callout).lineLimit(1)
                                     Spacer()
-                                    Button("打开") { NSWorkspace.shared.open(URL(fileURLWithPath: p)) }
+                                    SkyMSSecondaryButton(title: "打开") { NSWorkspace.shared.open(URL(fileURLWithPath: p)) }
                                     OpenPathButton(path: p, title: "在访达显示")
                                 }
                             }

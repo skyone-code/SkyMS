@@ -250,8 +250,7 @@ struct LogPanel: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled)
             }
-            .background(Color(nsColor: .textBackgroundColor))
-            .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.gray.opacity(0.3)))
+            .skyMSInnerPanel(radius: 10)
         }
     }
 }
@@ -260,7 +259,7 @@ struct OpenPathButton: View {
     var path: String
     var title: String = "打开位置"
     var body: some View {
-        Button(title) {
+        SkyMSSecondaryButton(title: title) {
             let u = URL(fileURLWithPath: path)
             if FileManager.default.fileExists(atPath: path) {
                 NSWorkspace.shared.activateFileViewerSelecting([u])
@@ -413,34 +412,107 @@ final class PythonRuntime: ObservableObject {
     }
 }
 
-struct PythonInstallSheet: View {
-    @ObservedObject var runtime: PythonRuntime
+struct EnvironmentIncompleteSheet: View {
+    let missing: [String]
+    let onConfirm: () -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+    private var isDark: Bool { colorScheme == .dark }
+    private var cardFill: Color { isDark ? Color.white.opacity(0.045) : Color.black.opacity(0.035) }
+    private var cardBorder: Color { Color.primary.opacity(isDark ? 0.085 : 0.075) }
+    private var dividerColor: Color { Color.primary.opacity(isDark ? 0.065 : 0.075) }
+    private let warn = Color(red: 0.90, green: 0.71, blue: 0.42)
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.orange).font(.title2)
-                Text("需要系统 Python 3.13").font(.title3.bold())
+            header
+
+            VStack(spacing: 0) {
+                ForEach(Array(missing.enumerated()), id: \.offset) { idx, item in
+                    if idx > 0 {
+                        Rectangle()
+                            .fill(dividerColor)
+                            .frame(height: 0.7)
+                            .padding(.leading, 54)
+                            .padding(.trailing, 14)
+                    }
+                    missingRow(item)
+                }
             }
-            Text("Sky MS 只支持系统 Python 3.13.x（不支持 3.14 或其他版本）。点击下方按钮会自动下载并安装官方 Python 3.13；安装时 macOS 可能要求输入一次管理员密码，安装完成后会自动继续。")
-                .font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
-            switch runtime.phase {
-            case .installing(let msg):
-                HStack(spacing: 8) { ProgressView().controlSize(.small); Text(msg).font(.callout) }
-            case .failed(let msg):
-                Text(msg).font(.callout).foregroundColor(.red).fixedSize(horizontal: false, vertical: true)
-            default:
-                EmptyView()
-            }
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(cardFill))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(cardBorder, lineWidth: 0.8))
+
+            Text("点击“确定”后将跳到「环境依赖」页面，再点「一键修复环境」即可自动下载安装缺失组件（管理员密码只需输入一次）。")
+                .font(.system(size: 11.5))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
             HStack {
-                Button("退出") { NSApp.terminate(nil) }
                 Spacer()
-                Button("下载并安装 Python 3.13") { runtime.install() }
+                Button("确定") { onConfirm() }
                     .buttonStyle(SkyMSPrimaryButtonStyle())
-                    .disabled({ if case .installing = runtime.phase { return true }; return false }())
+                    .keyboardShortcut(.defaultAction)
             }
         }
-        .padding(24)
+        .padding(22)
         .frame(width: 500)
+    }
+
+    private var header: some View {
+        HStack(spacing: 13) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .fill(SkyMSTheme.tileGradient)
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.28), lineWidth: 0.8)
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.white)
+            }
+            .frame(width: 44, height: 44)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("运行环境不完整")
+                    .font(.system(size: 19, weight: .bold))
+                Text("基础运行依赖缺失或版本不符，需要先修复依赖环境")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func missingRow(_ item: String) -> some View {
+        HStack(spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(warn.opacity(0.16))
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(warn.opacity(0.28), lineWidth: 0.7)
+                Image(systemName: icon(for: item))
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(warn)
+            }
+            .frame(width: 28, height: 28)
+
+            Text(item)
+                .font(.system(size: 12.5, weight: .medium))
+                .fixedSize(horizontal: false, vertical: true)
+
+            Spacer(minLength: 10)
+
+            SkyMSChip(text: "待修复", color: warn)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
+
+    private func icon(for item: String) -> String {
+        if item.contains("PyTorch") { return "flame.fill" }
+        if item.contains("Python") { return "terminal.fill" }
+        if item.contains("CUDA") { return "cpu" }
+        return "shippingbox.fill"
     }
 }
 
@@ -481,12 +553,12 @@ struct SkyMSMenuBarMenu: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Button("显示 Sky MS") {
+        SkyMSSecondaryButton(title: "显示 Sky MS") {
             openWindow(id: "main")
             NSApp.activate()
         }
         Divider()
-        Button("退出 Sky MS") { NSApp.terminate(nil) }
+        SkyMSSecondaryButton(title: "退出 Sky MS") { NSApp.terminate(nil) }
     }
 }
 
@@ -501,18 +573,18 @@ struct SkyMSApp: App {
             .commands {
                 CommandGroup(replacing: .newItem) {}
                 CommandMenu("前往") {
-                    Button("人声分离") { NotificationCenter.default.post(name: .skyMSGoPage, object: 0) }.keyboardShortcut("1", modifiers: .command)
-                    Button("声音转换") { NotificationCenter.default.post(name: .skyMSGoPage, object: 1) }.keyboardShortcut("2", modifiers: .command)
-                    Button("实时变声") { NotificationCenter.default.post(name: .skyMSGoPage, object: 9) }.keyboardShortcut("0", modifiers: .command)
-                    Button("一键翻唱") { NotificationCenter.default.post(name: .skyMSGoPage, object: 4) }.keyboardShortcut("3", modifiers: .command)
-                    Button("歌曲改词") { NotificationCenter.default.post(name: .skyMSGoPage, object: 8) }.keyboardShortcut("4", modifiers: .command)
-                    Button("音源") { NotificationCenter.default.post(name: .skyMSGoPage, object: 5) }.keyboardShortcut("5", modifiers: .command)
+                    SkyMSSecondaryButton(title: "人声分离") { NotificationCenter.default.post(name: .skyMSGoPage, object: 0) }.keyboardShortcut("1", modifiers: .command)
+                    SkyMSSecondaryButton(title: "声音转换") { NotificationCenter.default.post(name: .skyMSGoPage, object: 1) }.keyboardShortcut("2", modifiers: .command)
+                    SkyMSSecondaryButton(title: "实时变声") { NotificationCenter.default.post(name: .skyMSGoPage, object: 9) }.keyboardShortcut("0", modifiers: .command)
+                    SkyMSSecondaryButton(title: "一键翻唱") { NotificationCenter.default.post(name: .skyMSGoPage, object: 4) }.keyboardShortcut("3", modifiers: .command)
+                    SkyMSSecondaryButton(title: "歌曲改词") { NotificationCenter.default.post(name: .skyMSGoPage, object: 8) }.keyboardShortcut("4", modifiers: .command)
+                    SkyMSSecondaryButton(title: "音源") { NotificationCenter.default.post(name: .skyMSGoPage, object: 5) }.keyboardShortcut("5", modifiers: .command)
                     Divider()
-                    Button("模型训练") { NotificationCenter.default.post(name: .skyMSGoPage, object: 2) }.keyboardShortcut("6", modifiers: .command)
-                    Button("模型管理") { NotificationCenter.default.post(name: .skyMSGoPage, object: 6) }.keyboardShortcut("7", modifiers: .command)
+                    SkyMSSecondaryButton(title: "模型训练") { NotificationCenter.default.post(name: .skyMSGoPage, object: 2) }.keyboardShortcut("6", modifiers: .command)
+                    SkyMSSecondaryButton(title: "模型管理") { NotificationCenter.default.post(name: .skyMSGoPage, object: 6) }.keyboardShortcut("7", modifiers: .command)
                     Divider()
-                    Button("小工具") { NotificationCenter.default.post(name: .skyMSGoPage, object: 3) }.keyboardShortcut("8", modifiers: .command)
-                    Button("环境依赖") { NotificationCenter.default.post(name: .skyMSGoPage, object: 7) }.keyboardShortcut("9", modifiers: .command)
+                    SkyMSSecondaryButton(title: "小工具") { NotificationCenter.default.post(name: .skyMSGoPage, object: 3) }.keyboardShortcut("8", modifiers: .command)
+                    SkyMSSecondaryButton(title: "环境依赖") { NotificationCenter.default.post(name: .skyMSGoPage, object: 7) }.keyboardShortcut("9", modifiers: .command)
                 }
             }
         MenuBarExtra {
@@ -581,7 +653,8 @@ struct ContentView: View {
     @StateObject var secondSVCStore = SVCStore()
     @StateObject var rvcStore = RVCStore()
     @StateObject var modelStore = ModelStore()
-    @StateObject var pythonRuntime = PythonRuntime()
+    @State private var showRepairPrompt = false
+    @State private var repairPromptMissing: [String] = []
 
     private let pageGroups: [(String, [SkyMSPageInfo])] = [
         ("音频", [
@@ -613,6 +686,7 @@ struct ContentView: View {
         }
         .skyMSPageBackground()
         .tint(SkyMSTheme.accent)
+        .progressViewStyle(SkyMSProgressStyle())
         .environment(backend)
         .environment(appState)
         .environmentObject(sourceStore)
@@ -620,17 +694,32 @@ struct ContentView: View {
         .environmentObject(secondSVCStore)
         .environmentObject(rvcStore)
         .environmentObject(modelStore)
-        .sheet(isPresented: $pythonRuntime.needsInstall) {
-            PythonInstallSheet(runtime: pythonRuntime).interactiveDismissDisabled(true)
+        .sheet(isPresented: $showRepairPrompt) {
+            EnvironmentIncompleteSheet(missing: repairPromptMissing) {
+                showRepairPrompt = false
+                appState.tab = 7
+            }
         }
         .frame(minWidth: 1020, minHeight: 700)
         .onAppear {
             ensureWorkspace()
-            pythonRuntime.check()
             SkyMSWindowStyle.sync()
+            checkEnvironmentOnLaunch()
         }
         .onReceive(NotificationCenter.default.publisher(for: .skyMSGoPage)) { note in
             if let id = note.object as? Int { appState.tab = id }
+        }
+    }
+
+    // MARK: 启动环境检查
+
+    private func checkEnvironmentOnLaunch() {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let missing = EnvironmentRepair.missingBasicComponents()
+            DispatchQueue.main.async {
+                repairPromptMissing = missing
+                if !missing.isEmpty { showRepairPrompt = true }
+            }
         }
     }
 
@@ -899,7 +988,7 @@ struct Field: View {
     var body: some View {
         HStack {
             Text(label).frame(width: 150, alignment: .trailing).foregroundColor(.secondary)
-            TextField("", text: $value).textFieldStyle(.roundedBorder).frame(width: width)
+            TextField("", text: $value).textFieldStyle(SkyMSFieldStyle()).frame(width: width)
             Spacer()
         }
     }
@@ -912,8 +1001,8 @@ struct PathField: View {
     var body: some View {
         HStack {
             Text(label).frame(width: 150, alignment: .trailing).foregroundColor(.secondary)
-            TextField("", text: $value).textFieldStyle(.roundedBorder)
-            Button(folder ? "选择文件夹" : "选择文件") {
+            TextField("", text: $value).textFieldStyle(SkyMSFieldStyle())
+            SkyMSSecondaryButton(title: folder ? "选择文件夹" : "选择文件") {
                 if folder { if let p = pickFolder() { value = p } } else if let p = pickFile() { value = p }
             }
         }
@@ -1012,7 +1101,7 @@ struct TextRow: View {
     var width: CGFloat = 380
     var body: some View {
         FormRow(label, help: help) {
-            TextField(placeholder, text: $value).textFieldStyle(.roundedBorder).frame(width: width)
+            TextField(placeholder, text: $value).textFieldStyle(SkyMSFieldStyle()).frame(width: width)
         }
     }
 }

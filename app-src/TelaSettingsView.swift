@@ -194,27 +194,34 @@ struct TelaSeg: View {
     let options: [(String, String)]
     @Binding var selection: String
     var body: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 3) {
             ForEach(options.indices, id: \.self) { i in
                 let opt = options[i]
+                let on = selection == opt.0
                 Button {
-                    if selection != opt.0 { selection = opt.0 }
+                    if !on { selection = opt.0 }
                 } label: {
                     Text(opt.1)
-                        .font(.callout)
+                        .font(.system(size: 11.5, weight: on ? .semibold : .regular))
+                        .foregroundStyle(on ? Color.white : Color.secondary)
                         .lineLimit(1)
-                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .minimumScaleFactor(0.75)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 24)
                         .background(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(selection == opt.0 ? SkyMSTheme.accent.opacity(0.26) : Color.clear)
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .fill(on ? AnyShapeStyle(SkyMSTheme.accentGradient) : AnyShapeStyle(Color.clear))
                         )
-                        .foregroundColor(selection == opt.0 ? .primary : .secondary)
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(2)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.06)))
+        .padding(3)
+        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.8)
+        )
     }
 }
 
@@ -265,42 +272,29 @@ struct TelaSettingsSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Image(systemName: "gearshape.fill").foregroundStyle(SkyMSTheme.accent)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Tela 设置").font(.headline)
+            HStack(spacing: 13) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                        .fill(SkyMSTheme.tileGradient)
+                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.28), lineWidth: 0.8)
+                    Image(systemName: "gearshape.fill")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
+                .frame(width: 44, height: 44)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Tela 设置").font(.system(size: 19, weight: .bold))
                     Text("MiniMax-H3 / Tela \(store.engineVersion.isEmpty ? "" : store.engineVersion) · 全局配置写入 ~/SkyMS/config/tela_settings.json")
-                        .font(.caption).foregroundColor(.secondary)
+                        .font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
                 }
-                Spacer()
-                Button("关闭") { dismiss() }
+                Spacer(minLength: 0)
+                SkyMSSecondaryButton(title: "关闭") { dismiss() }
             }
-            .padding(.horizontal, 18).padding(.top, 14).padding(.bottom, 10)
+            .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 10)
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
-                    ForEach(tabs, id: \.0) { t in
-                        Button {
-                            tab = t.0
-                        } label: {
-                            Text(t.1)
-                                .font(.callout.weight(tab == t.0 ? .semibold : .regular))
-                                .padding(.horizontal, 12).padding(.vertical, 6)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                        .fill(tab == t.0 ? SkyMSTheme.accent.opacity(0.22) : Color.clear)
-                                )
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                        .strokeBorder(tab == t.0 ? SkyMSTheme.accent.opacity(0.45) : Color.clear, lineWidth: 1)
-                                )
-                                .foregroundColor(tab == t.0 ? .primary : .secondary)
-                        }.buttonStyle(.plain)
-                    }
-                }
+            SkySegmentedTabs(selection: $tab, items: tabs.map { SkySegmentedTabItem($0.0, $0.1) }, compact: true)
                 .padding(.horizontal, 18).padding(.vertical, 8)
-            }
-            .background(Color.primary.opacity(0.03))
             Divider()
 
             ScrollView {
@@ -330,8 +324,8 @@ struct TelaSettingsSheet: View {
                     Text("修改后点击「保存并应用」，下一条任务开始生效").font(.caption).foregroundColor(.secondary)
                 }
                 Spacer()
-                Button("重新读取") { store.load(); store.loadCache() }
-                Button("打开输出文件夹") {
+                SkyMSSecondaryButton(title: "重新读取") { store.load(); store.loadCache() }
+                SkyMSSecondaryButton(title: "打开输出文件夹") {
                     let d = store.outputDir.isEmpty ? (WORKSPACE + "/output/tela") : store.outputDir
                     try? FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true)
                     NSWorkspace.shared.open(URL(fileURLWithPath: d))
@@ -365,9 +359,9 @@ struct TelaSettingsSheet: View {
             TelaSettingRow("模型目录", help: "留空使用 SkyMS 默认的 ~/SkyMS/resources/models/Tela；也可以指向 ComfyUI 的 models 目录。更改后请重新检查模型。") {
                 HStack(spacing: 6) {
                     TextField(store.defaultModelsDir.isEmpty ? "默认目录" : store.defaultModelsDir, text: $store.modelsDir)
-                        .textFieldStyle(.roundedBorder).frame(width: 240)
-                    Button("选择…") { if let p = pickFolder(startDir: store.defaultModelsDir) { store.modelsDir = p } }
-                    Button("默认") { store.modelsDir = "" }
+                        .textFieldStyle(SkyMSFieldStyle()).frame(width: 240)
+                    SkyMSSecondaryButton(title: "选择…") { if let p = pickFolder(startDir: store.defaultModelsDir) { store.modelsDir = p } }
+                    SkyMSSecondaryButton(title: "默认") { store.modelsDir = "" }
                 }
             }
             TelaSettingRow("成片码率", help: "H.264 的 CRF，数字越小画质越好、文件越大。0 是无损，文件很大，有些播放器可能打不开。") {
@@ -419,7 +413,7 @@ struct TelaSettingsSheet: View {
             }
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.04)))
+            .skyMSInnerPanel(radius: 10)
 
             TelaSettingRow("显存上限", help: "限制 Tela 最多用多少显存。默认「自动」按显卡大小留 1–2GB 给桌面和别的程序；不限制可能挤爆显存变慢甚至像卡死。") {
                 FixedPicker(options: [("auto", "自动"), ("4gb", "4 GB"), ("6gb", "6 GB"), ("8gb", "8 GB"), ("12gb", "12 GB"), ("16gb", "16 GB"), ("24gb", "24 GB"), ("unlimited", "不限制")],
@@ -459,7 +453,7 @@ struct TelaSettingsSheet: View {
                             selection: $store.previewMode, width: 190)
             }
             TelaSettingRow("额外启动参数", help: "原样追加在 tela render 参数后面，例如 --cuda-graph auto；不懂请留空。") {
-                TextField("可留空", text: $store.extraArgs).textFieldStyle(.roundedBorder).frame(width: 260)
+                TextField("可留空", text: $store.extraArgs).textFieldStyle(SkyMSFieldStyle()).frame(width: 260)
             }
         }
     }
@@ -486,9 +480,9 @@ struct TelaSettingsSheet: View {
             }
             TelaSettingRow("人脸白模深度模型", help: "Depth-Anything-V2 模型文件夹（含 config.json / model.safetensors）。留空 = 自动使用 \(store.depthDir.isEmpty ? "默认 depth_anything_v2" : store.depthDir)。") {
                 HStack(spacing: 6) {
-                    TextField("留空自动", text: $store.depthModel).textFieldStyle(.roundedBorder).frame(width: 230)
-                    Button("选择…") { if let p = pickFolder(startDir: store.depthDir) { store.depthModel = p } }
-                    Button("默认") { store.depthModel = "" }
+                    TextField("留空自动", text: $store.depthModel).textFieldStyle(SkyMSFieldStyle()).frame(width: 230)
+                    SkyMSSecondaryButton(title: "选择…") { if let p = pickFolder(startDir: store.depthDir) { store.depthModel = p } }
+                    SkyMSSecondaryButton(title: "默认") { store.depthModel = "" }
                 }
             }
             Text("当前模型目录：\(store.defaultModelsDir)")
@@ -511,9 +505,9 @@ struct TelaSettingsSheet: View {
             TelaSettingRow("Tela 缓存位置", help: "Tela 把文本编码器转换结果、提示词编码和显存不足时转存到硬盘的临时分片放这里，可能有几十 GB。留空 = 默认 \(store.defaultCacheDir)。改了以后旧位置不会自动搬，可用下面清理缓存删掉。") {
                 HStack(spacing: 6) {
                     TextField(store.defaultCacheDir.isEmpty ? "默认缓存目录" : store.defaultCacheDir, text: $store.cacheDir)
-                        .textFieldStyle(.roundedBorder).frame(width: 250)
-                    Button("选择…") { if let p = pickFolder(startDir: store.defaultCacheDir) { store.cacheDir = p } }
-                    Button("默认") { store.cacheDir = "" }
+                        .textFieldStyle(SkyMSFieldStyle()).frame(width: 250)
+                    SkyMSSecondaryButton(title: "选择…") { if let p = pickFolder(startDir: store.defaultCacheDir) { store.cacheDir = p } }
+                    SkyMSSecondaryButton(title: "默认") { store.cacheDir = "" }
                 }
             }
             HStack(spacing: 12) {
@@ -522,11 +516,11 @@ struct TelaSettingsSheet: View {
                     Text(cacheSummary).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
-                Button("刷新") { store.loadCache() }
-                Button("清理缓存…") { showClearConfirm = true }.disabled(store.cacheBusy)
+                SkyMSSecondaryButton(title: "刷新") { store.loadCache() }
+                SkyMSSecondaryButton(title: "清理缓存…") { showClearConfirm = true }.disabled(store.cacheBusy)
             }
             .padding(10)
-            .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.04)))
+            .skyMSInnerPanel(radius: 10)
             if store.cacheBusy {
                 Text("检测到 Tela 正在运行，暂时不能清理缓存；请等任务结束或停止任务后再清理。")
                     .font(.caption).foregroundColor(.orange)
@@ -598,8 +592,7 @@ struct TelaSettingsSheet: View {
                     .font(.system(.caption, design: .monospaced)).textSelection(.enabled)
                     .padding(10)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.05)))
-                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
+                    .skyMSInnerPanel(radius: 10)
             }
 
             VStack(alignment: .leading, spacing: 6) {
@@ -611,21 +604,20 @@ struct TelaSettingsSheet: View {
                 .font(.system(.caption, design: .monospaced)).textSelection(.enabled)
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.05)))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
+                .skyMSInnerPanel(radius: 10)
             }
 
             HStack(spacing: 8) {
-                Button("复制 MCP JSON 配置") {
+                SkyMSSecondaryButton(title: "复制 MCP JSON 配置") {
                     copyText(mcpConfigJSON, key: "json")
                 }
-                Button("复制 Codex 命令") { copyText(mcpCodexCommand, key: "codex") }
-                Button("复制 Claude Code 命令") { copyText(mcpClaudeCommand, key: "claude") }
+                SkyMSSecondaryButton(title: "复制 Codex 命令") { copyText(mcpCodexCommand, key: "codex") }
+                SkyMSSecondaryButton(title: "复制 Claude Code 命令") { copyText(mcpClaudeCommand, key: "claude") }
                 if !mcpCopied.isEmpty {
                     Text("已复制：\(mcpCopied)").font(.caption).foregroundColor(.green)
                 }
                 Spacer()
-                Button("在访达中显示脚本") {
+                SkyMSSecondaryButton(title: "在访达中显示脚本") {
                     NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: mcpScriptPath)])
                 }.disabled(!mcpReady)
             }
@@ -639,7 +631,7 @@ struct TelaSettingsSheet: View {
             }
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.035)))
+            .skyMSInnerPanel(radius: 10)
 
             Text("配置写入后请重开对应的 AI 客户端；Claude Desktop / Cursor 配置的是对应应用的 MCP 配置文件，Codex / Claude Code 可直接运行上面命令。")
                 .font(.caption2).foregroundColor(.secondary)
@@ -658,8 +650,8 @@ struct TelaSettingsSheet: View {
             HStack(spacing: 8) {
                 Text("配套 Skills（小肥猴官方 6 个）").font(.headline)
                 Spacer()
-                Button("刷新状态") { loadSkillCatalog() }.controlSize(.small)
-                Button("打开备份目录") {
+                SkyMSSecondaryButton(title: "刷新状态") { loadSkillCatalog() }.controlSize(.small)
+                SkyMSSecondaryButton(title: "打开备份目录") {
                     let d = WORKSPACE + "/config/tela-skill-backups"
                     try? FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true)
                     NSWorkspace.shared.open(URL(fileURLWithPath: d))
@@ -698,7 +690,7 @@ struct TelaSettingsSheet: View {
                             Text(sk.desc).font(.caption).foregroundColor(.secondary)
                         }
                         Spacer()
-                        Button("复制提示词") {
+                        SkyMSSecondaryButton(title: "复制提示词") {
                             NSPasteboard.general.clearContents()
                             NSPasteboard.general.setString(sk.prompt, forType: .string)
                             skillNote = "已复制模板：\(sk.name)"
@@ -743,11 +735,11 @@ struct TelaSettingsSheet: View {
                         let cid = c["id"] as? String ?? ""
                         let label = c["label"] as? String ?? cid
                         if state != "no_client" && state != "missing" {
-                            Button("从 \(label) 卸载") { uninstallSkill(sid, client: cid) }
+                            SkyMSSecondaryButton(title: "从 \(label) 卸载") { uninstallSkill(sid, client: cid) }
                         }
                     }
                     Divider()
-                    Button("导出 zip 压缩包") { exportSkill(sid) }
+                    SkyMSSecondaryButton(title: "导出 zip 压缩包") { exportSkill(sid) }
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
@@ -781,8 +773,7 @@ struct TelaSettingsSheet: View {
             }
         }
         .padding(11)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.04)))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.primary.opacity(0.06), lineWidth: 1))
+        .skyMSInnerPanel(radius: 10)
     }
 
     private func skillStateText(_ s: String) -> String {

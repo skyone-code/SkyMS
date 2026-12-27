@@ -201,8 +201,7 @@ struct RVCLogPanel: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled)
             }
-            .background(Color(nsColor: .textBackgroundColor))
-            .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.gray.opacity(0.3)))
+            .skyMSInnerPanel(radius: 10)
         }
     }
 }
@@ -306,11 +305,11 @@ struct RVCInferView: View {
                                 Text("hubert_base 与 rmvpe 底模不打进 App，请到「模型管理 → RVC 模型」从云端下载。")
                                     .font(.callout).foregroundColor(.orange)
                                 Spacer(minLength: 8)
-                                Button("前往模型管理下载") {
+                                SkyMSSecondaryButton(title: "前往模型管理下载") {
                                     UserDefaults.standard.set("rvc", forKey: "skyMSRequestModelTab")
                                     appState.tab = 6
                                 }
-                                Button("重新检查") { store.refresh(force: true) }
+                                SkyMSSecondaryButton(title: "重新检查") { store.refresh(force: true) }
                             }
                         }
                     }
@@ -356,18 +355,18 @@ struct RVCInferView: View {
                     }
                     SectionBox("输入音频") {
                         CompactRow("输入源") {
-                            Button("单个音频…") {
+                            SkyMSSecondaryButton(title: "单个音频…") {
                                 if let p = pickFile(types: ["wav", "flac", "mp3", "m4a", "aac", "ogg"], startDir: SVC_INPUT_DIR) {
                                     inputs = [p]; sourceLabel = "单个音频：" + (p as NSString).lastPathComponent; outputs = []
                                 }
                             }
-                            Button("选择文件夹…") {
+                            SkyMSSecondaryButton(title: "选择文件夹…") {
                                 if let d = pickFolder(startDir: SVC_INPUT_DIR) {
                                     let list = scanAudio(d)
                                     inputs = list; sourceLabel = "文件夹：" + (d as NSString).lastPathComponent + "（\(list.count) 个音频）"; outputs = []
                                 }
                             }
-                            Button("清空") { inputs = []; sourceLabel = "单个音频或文件夹" }
+                            SkyMSSecondaryButton(title: "清空") { inputs = []; sourceLabel = "单个音频或文件夹" }
                             Text(sourceLabel).font(.caption).foregroundColor(.secondary).lineLimit(1)
                         }
                         if !inputs.isEmpty {
@@ -380,10 +379,10 @@ struct RVCInferView: View {
                     }
                     SectionBox("输出") {
                         CompactRow("输出目录") {
-                            TextField("", text: $outputDir).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 360)
-                            Button("选择文件夹…") { if let p = pickFolder(startDir: outputDir) { outputDir = p } }.fixedSize()
-                            Button("在访达打开") { NSWorkspace.shared.open(URL(fileURLWithPath: outputDir)) }.fixedSize()
-                            Button("恢复默认") { outputDir = RVC_OUTPUT_DIR }.fixedSize()
+                            TextField("", text: $outputDir).textFieldStyle(SkyMSFieldStyle()).frame(minWidth: 140, maxWidth: 360)
+                            SkyMSSecondaryButton(title: "选择文件夹…") { if let p = pickFolder(startDir: outputDir) { outputDir = p } }.fixedSize()
+                            SkyMSSecondaryButton(title: "在访达打开") { NSWorkspace.shared.open(URL(fileURLWithPath: outputDir)) }.fixedSize()
+                            SkyMSSecondaryButton(title: "恢复默认") { outputDir = RVC_OUTPUT_DIR }.fixedSize()
                                 .disabled(outputDir == RVC_OUTPUT_DIR)
                         }
                         if !outputs.isEmpty {
@@ -823,11 +822,11 @@ struct RealtimeView: View {
                                 Text("实时变声需要 hubert_base 与 rmvpe 底模；底模不打进 App，请在模型管理从云端下载。")
                                     .font(.callout).foregroundColor(.orange)
                                 Spacer(minLength: 8)
-                                Button("前往模型管理下载") {
+                                SkyMSSecondaryButton(title: "前往模型管理下载") {
                                     UserDefaults.standard.set("rvc", forKey: "skyMSRequestModelTab")
                                     appState.tab = 6
                                 }
-                                Button("重新检查") {
+                                SkyMSSecondaryButton(title: "重新检查") {
                                     store.refresh(force: true)
                                     if ctl.state == "stopped" { ctl.shutdown(); ctl.ensureStarted() }
                                 }

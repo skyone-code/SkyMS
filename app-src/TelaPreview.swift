@@ -558,23 +558,23 @@ struct TelaPreviewPanel: View {
                             .lineLimit(1).truncationMode(.middle)
                     }
                     HStack(spacing: 6) {
-                        Button("复用参数", action: onReuse).controlSize(.small)
-                        Button("超分…", action: onUpscale).controlSize(.small)
+                        SkyMSSecondaryButton(title: "复用参数", action: onReuse).controlSize(.small)
+                        SkyMSSecondaryButton(title: "超分…", action: onUpscale).controlSize(.small)
                         if isImage {
-                            Button("放大") { showLightbox = true }.controlSize(.small)
+                            SkyMSSecondaryButton(title: "放大") { showLightbox = true }.controlSize(.small)
                         } else {
-                            Button("尾帧→首帧", action: onLastFrame).controlSize(.small)
+                            SkyMSSecondaryButton(title: "尾帧→首帧", action: onLastFrame).controlSize(.small)
                         }
                         Spacer(minLength: 0)
                     }
                     HStack(spacing: 6) {
                         if !compareSource.isEmpty {
-                            Button("对比原片") { showCompare = true }.controlSize(.small)
+                            SkyMSSecondaryButton(title: "对比原片") { showCompare = true }.controlSize(.small)
                         }
-                        Button("打开", action: onOpen).controlSize(.small)
-                        Button("访达", action: onReveal).controlSize(.small)
+                        SkyMSSecondaryButton(title: "打开", action: onOpen).controlSize(.small)
+                        SkyMSSecondaryButton(title: "访达", action: onReveal).controlSize(.small)
                         Spacer(minLength: 0)
-                        Button("清除预览", action: onClear).controlSize(.small)
+                        SkyMSSecondaryButton(title: "清除预览", action: onClear).controlSize(.small)
                     }
                     if (meta?["mode"] as? String) == "ref" {
                         let se = meta?["swap_engine"] as? String ?? ""

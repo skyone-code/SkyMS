@@ -211,15 +211,15 @@ struct ModelOnlineHubView: View {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField(searchPlaceholder, text: $query)
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(SkyMSFieldStyle())
                     .frame(width: 260)
                     .onSubmit { runSearch() }
-                Button("搜索") { runSearch() }.disabled(searchLoading)
+                SkyMSSecondaryButton(title: "搜索") { runSearch() }.disabled(searchLoading)
                 FixedPicker(options: [("all", "全部来源"), ("modelscope", "魔搭 ModelScope"), ("hf", "HF 镜像")],
                             selection: $sourceFilter, width: 170) { _ in }
                 Spacer(minLength: 6)
                 if let url = externalURL {
-                    Button(externalLabel) { NSWorkspace.shared.open(url) }.controlSize(.small)
+                    SkyMSSecondaryButton(title: externalLabel) { NSWorkspace.shared.open(url) }.controlSize(.small)
                 }
             }
             Text(isRVC
@@ -307,7 +307,7 @@ struct ModelOnlineHubView: View {
                     } label: { Image(systemName: "arrow.up.right.square") }
                         .buttonStyle(.borderless).controlSize(.small).help("打开仓库网页")
                 }
-                Button(expanded ? "收起" : "查看文件") { toggleExpand(item) }.controlSize(.small)
+                SkyMSSecondaryButton(title: expanded ? "收起" : "查看文件") { toggleExpand(item) }.controlSize(.small)
             }
             if !desc.isEmpty {
                 Text(desc).font(.caption).foregroundColor(.secondary).lineLimit(2).truncationMode(.tail)
@@ -354,9 +354,9 @@ struct ModelOnlineHubView: View {
                         HStack(spacing: 4) {
                             Image(systemName: "line.3.horizontal.decrease.circle").foregroundStyle(.secondary).font(.caption)
                             TextField("筛选当前仓库模型…", text: $packageQuery)
-                                .textFieldStyle(.roundedBorder).frame(width: 180).controlSize(.small)
+                                .textFieldStyle(SkyMSFieldStyle()).frame(width: 180).controlSize(.small)
                             if !packageQuery.isEmpty {
-                                Button("清除") { packageQuery = "" }.controlSize(.mini)
+                                SkyMSSecondaryButton(title: "清除") { packageQuery = "" }.controlSize(.mini)
                             }
                         }
                     }
@@ -374,8 +374,7 @@ struct ModelOnlineHubView: View {
         }
         .padding(.leading, 10)
         .padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.045)))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.8))
+        .skyMSInnerPanel(radius: 10)
     }
 
     @ViewBuilder
@@ -405,7 +404,7 @@ struct ModelOnlineHubView: View {
                         .help(main.isEmpty ? archive : main)
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 Text(hubBytes(size)).font(.subheadline).foregroundColor(.secondary).frame(width: 76, alignment: .trailing)
-                Button(installed ? "重新下载" : "下载") { startDownload(item, pkg) }
+                SkyMSSecondaryButton(title: installed ? "重新下载" : "下载") { startDownload(item, pkg) }
                     .controlSize(.small)
                     .disabled(busy || externallyBusy)
                     .frame(width: 76, alignment: .trailing)

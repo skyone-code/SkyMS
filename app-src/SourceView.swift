@@ -81,7 +81,7 @@ struct SourceView: View {
                             FixedPicker(options: providers, selection: $store.provider, width: 340)
                         }
                         CompactRow("搜索关键词") {
-                            TextField("输入歌名、歌手或关键词", text: $store.keyword).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 340)
+                            TextField("输入歌名、歌手或关键词", text: $store.keyword).textFieldStyle(SkyMSFieldStyle()).frame(minWidth: 140, maxWidth: 340)
                                 .onSubmit { search() }
                             Button("搜索") { search() }.buttonStyle(SkyMSPrimaryButtonStyle()).disabled(searching || store.keyword.trimmingCharacters(in: .whitespaces).isEmpty)
                             if searching { ProgressView().controlSize(.small) }
@@ -95,10 +95,10 @@ struct SourceView: View {
                             Text("按 5sing 官方排行榜字段排序").font(.caption).foregroundColor(.secondary)
                         }
                         CompactRow("下载保存目录") {
-                            TextField("", text: $store.outDir).textFieldStyle(.roundedBorder).frame(minWidth: 140, maxWidth: 340)
-                            Button("选择文件夹…") { if let p = pickFolder(startDir: store.outDir) { store.outDir = p } }.fixedSize()
-                            Button("在访达打开") { NSWorkspace.shared.open(URL(fileURLWithPath: store.outDir)) }.fixedSize()
-                            Button("恢复默认") { store.outDir = SOURCE_DOWNLOAD_DIR }.disabled(store.outDir == SOURCE_DOWNLOAD_DIR).fixedSize()
+                            TextField("", text: $store.outDir).textFieldStyle(SkyMSFieldStyle()).frame(minWidth: 140, maxWidth: 340)
+                            SkyMSSecondaryButton(title: "选择文件夹…") { if let p = pickFolder(startDir: store.outDir) { store.outDir = p } }.fixedSize()
+                            SkyMSSecondaryButton(title: "在访达打开") { NSWorkspace.shared.open(URL(fileURLWithPath: store.outDir)) }.fixedSize()
+                            SkyMSSecondaryButton(title: "恢复默认") { store.outDir = SOURCE_DOWNLOAD_DIR }.disabled(store.outDir == SOURCE_DOWNLOAD_DIR).fixedSize()
                         }
                         if !store.status.isEmpty {
                             HStack(spacing: 8) {
@@ -141,10 +141,10 @@ struct SourceView: View {
                             HStack(spacing: 10) {
                                 Text("共 \(store.total) 首，第 \(store.currentPage) / \(totalPages) 页").font(.caption2).foregroundColor(.secondary)
                                 Spacer()
-                                Button("上一页") { search(page: store.currentPage - 1) }
+                                SkyMSSecondaryButton(title: "上一页") { search(page: store.currentPage - 1) }
                                     .disabled(searching || store.currentPage <= 1)
                                 Text("\(store.currentPage) / \(totalPages)").font(.caption2).foregroundColor(.secondary).frame(minWidth: 52)
-                                Button("下一页") { search(page: store.currentPage + 1) }
+                                SkyMSSecondaryButton(title: "下一页") { search(page: store.currentPage + 1) }
                                     .disabled(searching || store.currentPage >= totalPages)
                             }
                             .padding(.top, 6)
@@ -155,8 +155,8 @@ struct SourceView: View {
             }
             .skyMSPageHeader(title: "音源", sub: "可扩展音源适配层 · 当前接入 5sing · 搜索、试听、下载并接入分离与翻唱", icon: "music.note.list") {
                 if !store.downloadedPath.isEmpty {
-                    Button("在访达显示") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: store.downloadedPath)]) }
-                    Button("前往人声分离") { appState.tab = 0 }
+                    SkyMSSecondaryButton(title: "在访达显示") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: store.downloadedPath)]) }
+                    SkyMSSecondaryButton(title: "前往人声分离") { appState.tab = 0 }
                     Button("前往一键翻唱") { appState.tab = 4 }.buttonStyle(SkyMSPrimaryButtonStyle())
                 }
             }
@@ -207,9 +207,9 @@ struct SourceView: View {
             Text(formatCount(popNum)).font(.subheadline).monospacedDigit().foregroundColor(.secondary)
                 .frame(width: 86, alignment: .trailing)
             HStack(spacing: 6) {
-                Button(isPlaying ? "停止" : "试听") { preview(item) }
+                SkyMSSecondaryButton(title: isPlaying ? "停止" : "试听") { preview(item) }
                     .disabled(searching || resolvingID == id)
-                Button(downloadingID == id ? "下载中…" : "下载") { download(item) }
+                SkyMSSecondaryButton(title: downloadingID == id ? "下载中…" : "下载") { download(item) }
                     .disabled(!downloadingID.isEmpty || searching)
             }.frame(width: 142, alignment: .center)
         }

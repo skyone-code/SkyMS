@@ -75,7 +75,7 @@ struct TelaPromptExpandSheet: View {
                     HStack(spacing: 6) {
                         Text("插入引用：").font(.caption).foregroundStyle(.secondary)
                         ForEach(tags, id: \.self) { t in
-                            Button(t) {
+                            SkyMSSecondaryButton(title: t) {
                                 if !text.isEmpty && !text.hasSuffix(" ") && !text.hasSuffix("\n") { text += " " }
                                 text += t + " "
                             }
@@ -85,17 +85,17 @@ struct TelaPromptExpandSheet: View {
                 }
             }
             TextEditor(text: $text)
-                .font(.system(size: 14))
+                .font(.system(size: 12))
+                .scrollContentBackground(.hidden)
                 .padding(8)
-                .background(RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .textBackgroundColor)))
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.gray.opacity(0.28), lineWidth: 1))
+                .skyMSInnerPanel(radius: 10)
             Text("支持多行描述；可用 <Picture n> / <Video n> / <Audio n> 引用上方槽位素材，对白写 <d>[Chinese] 台词</d>。此处编辑与主界面提示词实时同步。")
                 .font(.caption).foregroundStyle(.secondary)
             HStack {
-                Button("粘贴剪贴板") {
+                SkyMSSecondaryButton(title: "粘贴剪贴板") {
                     if let s = NSPasteboard.general.string(forType: .string) { text += s }
                 }
-                Button("清空") { text = "" }.disabled(text.isEmpty)
+                SkyMSSecondaryButton(title: "清空") { text = "" }.disabled(text.isEmpty)
                 Spacer()
                 Button("完成") { onClose(); dismiss() }
                     .buttonStyle(SkyMSPrimaryButtonStyle())
@@ -128,9 +128,9 @@ struct TelaLightboxSheet: View {
                 Spacer()
                 Text(String(format: "%.1f×", zoom)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 Slider(value: $zoom, in: 0.5...6.0).frame(width: 150)
-                Button("适应") { zoom = 1; offset = .zero; lastZoom = 1; lastOffset = .zero }
-                Button("系统预览") { onOpenExternal() }
-                Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
+                SkyMSSecondaryButton(title: "适应") { zoom = 1; offset = .zero; lastZoom = 1; lastOffset = .zero }
+                SkyMSSecondaryButton(title: "系统预览") { onOpenExternal() }
+                SkyMSSecondaryButton(title: "关闭") { dismiss() }.keyboardShortcut(.cancelAction)
             }
             .padding(.horizontal, 12).padding(.top, 10)
             ZStack {
@@ -182,7 +182,7 @@ struct TelaCompareSheet: View {
                 Label("原片 / 成片对比", systemImage: "rectangle.split.2x1")
                     .font(.title3.weight(.semibold))
                 Spacer()
-                Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
+                SkyMSSecondaryButton(title: "关闭") { dismiss() }.keyboardShortcut(.cancelAction)
             }
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 4) {
